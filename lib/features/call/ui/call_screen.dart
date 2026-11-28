@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
+import 'package:waratel_app/core/call/call_service.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/features/call/logic/cubit/call_cubit.dart';
 import 'package:waratel_app/features/call/logic/cubit/call_state.dart';
@@ -111,6 +112,26 @@ class _CallScreenState extends State<CallScreen> {
     return BlocProvider(
       create: (context) {
         final cubit = getIt<CallCubit>();
+
+        // لو المكالمة انتهت أثناء فتح الشاشة (race condition بين call.ended و pushNamed)
+        final effectiveCallId = widget.callId ?? 0;
+        if (effectiveCallId > 0 && CallService.wasCallRecentlyEnded(effectiveCallId)) {
+          debugPrint('⚠️ [CALL_SCREEN] المكالمة $effectiveCallId انتهت قبل فتح الشاشة — إغلاق فوري');
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('المكالمة انتهت قبل الانضمام'),
+                  backgroundColor: Colors.orange,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+              Navigator.of(context).pop();
+            }
+          });
+          return cubit;
+        }
+
         if (widget.hasPreloadedToken) {
           // تدفق Token جاهز (سواء من حجز أو بعد /join في قبول المكالمة)
           cubit.startWithToken(

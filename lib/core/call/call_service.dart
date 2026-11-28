@@ -201,17 +201,12 @@ class CallService {
       debugPrint('⚠️ [PUSHER] فشل فك بيانات JSON: $e');
     }
 
-    final statusStr = (data?['status'] ?? data?['call_status'] ?? '')
-        .toString()
-        .toLowerCase();
-
     // 1. أحداث انتهاء المكالمة — بأسماء دقيقة فقط (لا contains).
     //    call.ended على private-teacher.{teacherId}: {call_id, status: ended|cancelled|rejected|missed}
     //    (يُبث عند إنهاء الطالب أو إلغائه أو انتهاء مهلة الرنين 35ث على السيرفر).
-    //    updated.status.call على قناة الطالب فقط — إبقاؤه كاحتياط لا أكثر.
+    //    updated.status.call يُبث على قناة الطالب فقط — لا نحتاجه هنا.
     //    SlotBookingCancelled ليس إنهاء مكالمة (يُعالج أسفل).
-    final bool isStatusEnded = nameLower == 'call.ended' ||
-        (nameLower == 'updated.status.call' && statusStr == 'ended');
+    final bool isStatusEnded = nameLower == 'call.ended';
     final bool isStudentLeft = nameLower == 'studentleft';
 
     if (isStatusEnded || isStudentLeft) {
@@ -235,6 +230,7 @@ class CallService {
 
       debugPrint(
           '🛑 [PUSHER] ✅ انتهاء المكالمة (حدث: "$name", callId: $callIdInt)');
+      _markCallAsEnded(callIdInt);
       _dismissInAppDialog();
       if (isStatusEnded) {
         final uuid = callUuid(callIdStr);
@@ -386,11 +382,30 @@ class CallService {
     return '';
   }
 
+  /// Set لحفظ call_ids التي وصلها call.ended مؤخراً (خلال 30 ثانية).
+  /// يمنع دخول المعلم لمكالمة أُلغيت في الفترة بين الضغط على "قبول" وفتح CallScreen.
+  static final Map<int, DateTime> _recentlyEndedCallIds = {};
+
+  static void _markCallAsEnded(int callId) {
+    _recentlyEndedCallIds[callId] = DateTime.now();
+    // تنظيف القديم (أكثر من 60 ثانية)
+    _recentlyEndedCallIds.removeWhere(
+        (_, t) => DateTime.now().difference(t).inSeconds > 60);
+  }
+
+  static bool wasCallRecentlyEnded(int callId) {
+    final t = _recentlyEndedCallIds[callId];
+    if (t == null) return false;
+    return DateTime.now().difference(t).inSeconds < 30;
+  }
+
   /// يبعت endCall للسيرفر فقط لو call_id صالح (> 0). ما يبعتش 0 أبداً.
+  /// [reason] اختياري: 'timeout' عند انتهاء مدة الرنين، null للرفض اليدوي.
   static Future<void> _endCallOnServer(
     CallApiService api,
     String callId, {
     String source = '',
+    String? reason,
   }) async {
     final id = int.tryParse(callId) ?? 0;
     if (id <= 0) {
@@ -399,7 +414,7 @@ class CallService {
       return;
     }
     try {
-      await api.endCall(id);
+      await api.endCall(id, reason: reason);
     } catch (e) {
       debugPrint('⚠️ [CALLKIT] فشل endCall($source) للمكالمة $id: $e');
     }
@@ -531,11 +546,15 @@ class CallService {
     );
 
     // Fallback: لو حدث Timeout/End من CallKit ما وصلش، الديالوج يتقفل لوحده بعد مدة الرنين.
-    // (إبلاغ السيرفر بيتم من حدث Timeout بتاع CallKit أو من مهلة السيرفر نفسه)
+    // كذلك نبلّغ السيرفر بـ reason=timeout كـ Fallback إضافي (الـ idempotency تحمينا من التكرار).
     _inAppDialogTimer?.cancel();
     _inAppDialogTimer = Timer(_ringDuration, () {
-      debugPrint('⏱️ [IN-APP] انتهت مدة الرنين — إغلاق الديالوج الداخلي');
+      debugPrint('⏱️ [IN-APP] انتهت مدة الرنين — إغلاق الديالوج الداخلي وإبلاغ السيرفر');
       _dismissInAppDialog();
+      try {
+        final api = getIt<CallApiService>();
+        _endCallOnServer(api, callId, source: 'in-app-timer', reason: 'timeout');
+      } catch (_) {}
     });
   }
 
@@ -726,7 +745,7 @@ class CallService {
           debugPrint(
               '❌ [CALLKIT] انتهاء وقت المكالمة: uuid=$id → callId=$callId');
           _dismissInAppDialog();
-          await _endCallOnServer(api, callId, source: 'timeout');
+          await _endCallOnServer(api, callId, source: 'timeout', reason: 'timeout');
           _uuidToCallId.remove(id);
           break;
 
@@ -771,9 +790,36 @@ class CallService {
     final joinData = await api.joinCall(id);
     if (joinData == null) {
       debugPrint('❌ [CALLKIT] فشل الحصول على بيانات الانضمام');
+      // أبلغ المعلم أن المكالمة انتهت أو فشل الانضمام
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          const SnackBar(
+            content: Text('المكالمة انتهت أو تعذّر الانضمام إليها'),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
       return;
     }
     debugPrint('✅ [CALLKIT] تم الحصول على بيانات الانضمام للمكالمة');
+
+    // تحقق من أن المكالمة لم تنته بين لحظة القبول ونجاح /join
+    if (wasCallRecentlyEnded(id)) {
+      debugPrint('⚠️ [CALLKIT] المكالمة $id انتهت أثناء انتظار /join — إلغاء الانتقال للشاشة');
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          const SnackBar(
+            content: Text('المكالمة انتهت قبل الانضمام'),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
 
     // انتظر حتى يصبح الـ Navigator جاهزاً
     int retryCount = 0;

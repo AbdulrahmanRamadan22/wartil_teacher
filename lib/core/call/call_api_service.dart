@@ -47,12 +47,18 @@ class CallApiService {
   }
 
   /// POST /api/teacher/call/{callId}/end
-  /// ينهي المكالمة ويُعيد مدتها وأرصدة الطالب
-  Future<bool> endCall(int callId) async {
+  /// ينهي المكالمة ويُعيد مدتها وأرصدة الطالب.
+  /// [reason] اختياري: 'timeout' لو انتهى الرنين بدون رد، null لو المعلم رفض أو أنهى يدوياً.
+  Future<bool> endCall(int callId, {String? reason}) async {
     try {
-      final response = await _dio.post(ApiConstants.teacherEndCall(callId));
-      final body = response.data as Map<String, dynamic>;
-      return body['status'] == true;
+      final Map<String, dynamic> body = {};
+      if (reason != null && reason.isNotEmpty) body['reason'] = reason;
+      final response = await _dio.post(
+        ApiConstants.teacherEndCall(callId),
+        data: body.isEmpty ? null : body,
+      );
+      final respBody = response.data as Map<String, dynamic>;
+      return respBody['status'] == true;
     } catch (e) {
       debugPrint('❌ endCall error: $e');
       return false;
