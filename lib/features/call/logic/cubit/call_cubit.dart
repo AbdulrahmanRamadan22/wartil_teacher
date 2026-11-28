@@ -13,6 +13,9 @@ class CallCubit extends Cubit<CallState> {
   static const Duration _waitingPollInterval = Duration(seconds: 5);
   static const Duration _connectedPollInterval = Duration(seconds: 10);
 
+  /// مهلة انتظار رجوع الطالب بعد انقطاع مؤقت (userOfflineDropped)
+  static const Duration _dropGrace = Duration(seconds: 15);
+
   static const Set<String> _endedStatuses = {
     'ended',
     'missed',
@@ -39,6 +42,7 @@ class CallCubit extends Cubit<CallState> {
   bool isMushafOpen = false;
   Timer? _timer;
   Timer? _statusCheckTimer;
+  Timer? _dropGraceTimer;
   int _secondsElapsed = 0;
 
   bool _isEnding = false;
@@ -52,6 +56,10 @@ class CallCubit extends Cubit<CallState> {
   int? callId; // الـ call_session_id الحقيقي على السيرفر
   int? studentId;
 
+  /// هل دخل الطالب قناة Agora فعلاً في هذه الجلسة؟
+  /// (الشاشة بتستخدمه لتتجنب عرض تقرير جلسة لمكالمة ما حصلتش)
+  bool studentEverJoined = false;
+
   String get currentDurationString => _formatDuration(_secondsElapsed);
 
   void _resetSessionFlags() {
@@ -59,6 +67,9 @@ class CallCubit extends Cubit<CallState> {
     _endCallRequested = false;
     _hasLeftChannel = false;
     _isCheckingStatus = false;
+    studentEverJoined = false;
+    _dropGraceTimer?.cancel();
+    _dropGraceTimer = null;
     remoteUid = null;
   }
 
@@ -67,6 +78,10 @@ class CallCubit extends Cubit<CallState> {
     this.studentId = studentId;
     _resetSessionFlags();
 
+    // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء الصلاحيات أو /join
+    _setupAgoraHandlers();
+    _setupPusherListener();
+
     Map<Permission, PermissionStatus> statuses = await [
       Permission.camera,
       Permission.microphone,
@@ -74,9 +89,17 @@ class CallCubit extends Cubit<CallState> {
 
     if (statuses[Permission.camera] != PermissionStatus.granted ||
         statuses[Permission.microphone] != PermissionStatus.granted) {
+      _cleanupAfterFailedJoin();
       if (!isClosed) {
         emit(CallError('يرجى منح صلاحيات الكاميرا والميكروفون للمتابعة'));
       }
+      return;
+    }
+
+    // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
+    if (_isEnding || isClosed) return;
+    if (callId > 0 && CallService.wasCallRecentlyEnded(callId)) {
+      _handleRemoteUserLeft(0);
       return;
     }
 
@@ -85,20 +108,12 @@ class CallCubit extends Cubit<CallState> {
     try {
       final response = await _callsRepo.joinCall(callId);
 
-      if (response.status && response.data != null) {
-        _setupAgoraHandlers();
-        _setupPusherListener();
+      // انتهت المكالمة أثناء طلب /join → لا ندخل Agora
+      if (_isEnding || isClosed) return;
 
+      if (response.status && response.data != null) {
         if ((this.studentId == null || this.studentId == 0) && callId > 0) {
-          _callsRepo.getCallDetail(callId).then((detail) {
-            if (detail.status && detail.data.student.id > 0) {
-              this.studentId = detail.data.student.id;
-              debugPrint(
-                  '🧑 [CALL_CUBIT] Retrieved student ID: ${this.studentId}');
-            }
-          }).catchError((e) {
-            debugPrint('⚠️ [CALL_CUBIT] Failed to fetch call details: $e');
-          });
+          _fetchStudentId(callId);
         }
 
         await _agoraService.joinChannel(
@@ -119,6 +134,7 @@ class CallCubit extends Cubit<CallState> {
           emitToggles();
         }
       } else {
+        _cleanupAfterFailedJoin();
         if (!isClosed) emit(CallError(response.message));
       }
     } catch (e) {
@@ -144,6 +160,10 @@ class CallCubit extends Cubit<CallState> {
     isBookingCall = isBooking;
     _resetSessionFlags();
 
+    // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء طلب الصلاحيات
+    _setupAgoraHandlers();
+    _setupPusherListener();
+
     // طلب صلاحيات الكاميرا والمايك — لكن مرة واحدة فقط
     try {
       final statuses = await [
@@ -152,6 +172,7 @@ class CallCubit extends Cubit<CallState> {
       ].request();
 
       if (statuses[Permission.microphone] != PermissionStatus.granted) {
+        _cleanupAfterFailedJoin();
         if (!isClosed) {
           emit(CallError('يرجى منح صلاحية الميكروفون للمتابعة'));
         }
@@ -161,24 +182,22 @@ class CallCubit extends Cubit<CallState> {
       debugPrint('⚠️ [CALL_CUBIT] Permission request error: $e');
     }
 
+    // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
+    if (_isEnding || isClosed) return;
+    if (!isBookingCall &&
+        callId > 0 &&
+        CallService.wasCallRecentlyEnded(callId)) {
+      _handleRemoteUserLeft(0);
+      return;
+    }
+
     if (!isClosed) emit(CallLoading());
 
     try {
-      _setupAgoraHandlers();
-      _setupPusherListener();
-
       if ((this.studentId == null || this.studentId == 0) &&
           callId > 0 &&
           !isBookingCall) {
-        _callsRepo.getCallDetail(callId).then((detail) {
-          if (detail.status && detail.data.student.id > 0) {
-            this.studentId = detail.data.student.id;
-            debugPrint(
-                '🧑 [CALL_CUBIT] Retrieved student ID: ${this.studentId}');
-          }
-        }).catchError((e) {
-          debugPrint('⚠️ [CALL_CUBIT] Failed to fetch call details: $e');
-        });
+        _fetchStudentId(callId);
       }
 
       await _agoraService.joinChannel(
@@ -206,6 +225,17 @@ class CallCubit extends Cubit<CallState> {
     }
   }
 
+  void _fetchStudentId(int callId) {
+    _callsRepo.getCallDetail(callId).then((detail) {
+      if (detail.status && detail.data.student.id > 0) {
+        studentId = detail.data.student.id;
+        debugPrint('🧑 [CALL_CUBIT] Retrieved student ID: $studentId');
+      }
+    }).catchError((e) {
+      debugPrint('⚠️ [CALL_CUBIT] Failed to fetch call details: $e');
+    });
+  }
+
   /// لو المكالمة انتهت (call.ended / Agora) أثناء انضمامنا للقناة، نخرج منها فوراً.
   /// السبب: leaveChannel الأول بيتنفذ قبل اكتمال الانضمام فبيبقى بلا أثر،
   /// وبعدها joinChannel بيكمل ويسيب المعلم جوه القناة بعد انتهاء المكالمة.
@@ -220,6 +250,8 @@ class CallCubit extends Cubit<CallState> {
 
   void _cleanupAfterFailedJoin() {
     _timer?.cancel();
+    _dropGraceTimer?.cancel();
+    _dropGraceTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
     _resetAgoraHandlers();
@@ -229,6 +261,10 @@ class CallCubit extends Cubit<CallState> {
     _agoraService.onUserJoined = (uid) {
       debugPrint('👥 [CALL_CUBIT] Remote user joined: $uid');
       remoteUid = uid;
+      studentEverJoined = true;
+      // الطالب رجع/دخل: نلغي مهلة السماح لو كانت شغالة
+      _dropGraceTimer?.cancel();
+      _dropGraceTimer = null;
       // الطالب دخل: نباعد فحص السيرفر (Fallback فقط)
       _scheduleStatusCheck();
       if (!isClosed && !_isEnding) {
@@ -237,12 +273,19 @@ class CallCubit extends Cubit<CallState> {
       }
     };
 
-    _agoraService.onUserLeft = (uid) {
+    _agoraService.onUserLeft = (uid, dropped) {
       debugPrint(
-          '👥 [CALL_CUBIT] Remote user left: $uid (current remoteUid: $remoteUid)');
+          '👥 [CALL_CUBIT] Remote user left: $uid dropped=$dropped (current remoteUid: $remoteUid)');
       // تجاهل خروج أي UID غير الطالب الحالي
       if (uid != 0 && remoteUid != null && uid != remoteUid) return;
-      _handleRemoteUserLeft(uid);
+
+      if (dropped) {
+        // انقطاع محتمل (نت الطالب) — نستنى رجوعه قبل ما ننهي المكالمة
+        _dropGraceTimer?.cancel();
+        _dropGraceTimer = Timer(_dropGrace, () => _handleRemoteUserLeft(uid));
+      } else {
+        _handleRemoteUserLeft(uid);
+      }
     };
   }
 
@@ -329,6 +372,8 @@ class CallCubit extends Cubit<CallState> {
         '🛑 [CALL_CUBIT] Student ended the call or disconnected. Emitting CallRemoteUserLeft.');
     remoteUid = null;
     _timer?.cancel();
+    _dropGraceTimer?.cancel();
+    _dropGraceTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
 
@@ -403,6 +448,8 @@ class CallCubit extends Cubit<CallState> {
 
     _isEnding = true;
     _timer?.cancel();
+    _dropGraceTimer?.cancel();
+    _dropGraceTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
     _resetAgoraHandlers();
@@ -434,6 +481,8 @@ class CallCubit extends Cubit<CallState> {
   Future<void> close() async {
     _isEnding = true;
     _timer?.cancel();
+    _dropGraceTimer?.cancel();
+    _dropGraceTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
     _resetAgoraHandlers();

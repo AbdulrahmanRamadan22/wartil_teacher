@@ -17,7 +17,10 @@ class AgoraService {
 
   // Callbacks
   void Function(int uid)? onUserJoined;
-  void Function(int uid)? onUserLeft;
+
+  /// [dropped] = true لو الانقطاع غير مقصود (نت/اتصال) → ينتظر المستهلك رجوعه
+  /// [dropped] = false لو المستخدم خرج بإرادته (quit)
+  void Function(int uid, bool dropped)? onUserLeft;
   void Function(String error)? onError;
 
   /// تهيئة المحرك مرة واحدة فقط بشكل آمن ضد الاستدعاء المتزامن
@@ -70,7 +73,10 @@ class AgoraService {
           },
           onUserOffline: (connection, uid, reason) {
             debugPrint('👥 [AGORA] Remote user left: $uid | Reason: $reason');
-            onUserLeft?.call(uid);
+            onUserLeft?.call(
+              uid,
+              reason == UserOfflineReasonType.userOfflineDropped,
+            );
           },
           onRemoteVideoStateChanged:
               (connection, remoteUid, state, reason, elapsed) {
@@ -104,13 +110,20 @@ class AgoraService {
   }) async {
     await initialize();
     if (_engine == null) return;
+    // آمن لو متكرر، ويعوّض disableVideo() اللي بتتنفذ في joinAudioChannel (المقرأة)
+    try {
+      await _engine!.enableVideo();
+    } catch (e) {
+      debugPrint('⚠️ [AGORA] enableVideo warning: $e');
+    }
     await _engine!.joinChannel(
       token: token,
       channelId: channelName,
       uid: uid,
       options: const ChannelMediaOptions(
         clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        publishCameraTrack: false, // الكاميرا مغلقة افتراضياً لمنع كراش المحاكي وتوفير البيانات
+        publishCameraTrack:
+            false, // الكاميرا مغلقة افتراضياً لمنع كراش المحاكي وتوفير البيانات
         publishMicrophoneTrack: true,
         autoSubscribeAudio: true,
         autoSubscribeVideo: true,
@@ -195,8 +208,16 @@ class AgoraService {
       onUserJoined = null;
       onUserLeft = null;
       onError = null;
-      await _engine!.leaveChannel();
-      await _engine!.release();
+      try {
+        await _engine!.leaveChannel();
+      } catch (e) {
+        debugPrint('⚠️ [AGORA] dispose leaveChannel error: $e');
+      }
+      try {
+        await _engine!.release();
+      } catch (e) {
+        debugPrint('⚠️ [AGORA] dispose release error: $e');
+      }
       _isInitialized = false;
       _engine = null;
     }

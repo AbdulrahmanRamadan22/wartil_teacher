@@ -20,6 +20,7 @@ class CallScreen extends StatefulWidget {
   final String studentName;
   final int? callId;
   final int? studentId;
+
   /// إذا كان true، نستخدم startWithToken بدلاً من joinAndStartCall
   /// لأن token جاهز من /bookings/start ولا نحتاج /join
   final bool hasPreloadedToken;
@@ -71,8 +72,7 @@ class _CallScreenState extends State<CallScreen> {
         ? widget.reportableType
         : (widget.hasPreloadedToken ? 'slot' : 'call');
 
-    final int effectiveReportableId =
-        widget.reportableId ?? widget.callId ?? 0;
+    final int effectiveReportableId = widget.reportableId ?? widget.callId ?? 0;
 
     final navigator = Navigator.of(context);
 
@@ -115,8 +115,10 @@ class _CallScreenState extends State<CallScreen> {
 
         // لو المكالمة انتهت أثناء فتح الشاشة (race condition بين call.ended و pushNamed)
         final effectiveCallId = widget.callId ?? 0;
-        if (effectiveCallId > 0 && CallService.wasCallRecentlyEnded(effectiveCallId)) {
-          debugPrint('⚠️ [CALL_SCREEN] المكالمة $effectiveCallId انتهت قبل فتح الشاشة — إغلاق فوري');
+        if (effectiveCallId > 0 &&
+            CallService.wasCallRecentlyEnded(effectiveCallId)) {
+          debugPrint(
+              '⚠️ [CALL_SCREEN] المكالمة $effectiveCallId انتهت قبل فتح الشاشة — إغلاق فوري');
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -140,7 +142,8 @@ class _CallScreenState extends State<CallScreen> {
             uid: widget.uid,
             callId: widget.callId ?? 0,
             studentId: widget.studentId,
-            isBooking: widget.reportableType == 'slot' || widget.reportableType == 'booking',
+            isBooking: widget.reportableType == 'slot' ||
+                widget.reportableType == 'booking',
           );
         } else {
           // تدفق المكالمة المباشرة: نستدعي /join للحصول على Token
@@ -160,24 +163,42 @@ class _CallScreenState extends State<CallScreen> {
             );
             Navigator.pop(context);
           } else if (state is CallRemoteUserLeft) {
-            // Auto end the call when student leaves
-            if (!_hasEndedOrLeft && mounted) {
+            if (_hasEndedOrLeft || !mounted) return;
+            final cubit = context.read<CallCubit>();
+
+            // الطالب ما دخلش القناة أصلاً (إلغاء/رفض/انتهاء رنين):
+            // لا تقرير جلسة، نقفل الشاشة مباشرة.
+            if (!cubit.studentEverJoined) {
+              _hasEndedOrLeft = true;
+              cubit.endCall();
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Row(
-                    children: [
-                      const Icon(Icons.call_end_rounded, color: Colors.white),
-                      SizedBox(width: 8.w),
-                      const Expanded(child: Text('قام الطالب بإنهاء المكالمة')),
-                    ],
-                  ),
-                  backgroundColor: Colors.orange.shade800,
+                const SnackBar(
+                  content: Text('انتهت المكالمة قبل انضمام الطالب'),
+                  backgroundColor: Colors.orange,
                   behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 3),
+                  duration: Duration(seconds: 3),
                 ),
               );
-              _showReportDialog(context, context.read<CallCubit>());
+              Navigator.of(context).pop();
+              return;
             }
+
+            // الطالب كان داخل المكالمة وخرج → نعرض التقرير
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(
+                  children: [
+                    const Icon(Icons.call_end_rounded, color: Colors.white),
+                    SizedBox(width: 8.w),
+                    const Expanded(child: Text('قام الطالب بإنهاء المكالمة')),
+                  ],
+                ),
+                backgroundColor: Colors.orange.shade800,
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+            _showReportDialog(context, cubit);
           }
         },
         builder: (context, state) {

@@ -69,8 +69,10 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
       context.read<RatingsCubit>().loadAttendance(widget.session.id);
     };
 
-    _agoraService.onUserLeft = (uid) {
+    _agoraService.onUserLeft = (uid, dropped) {
       if (!mounted) return;
+      // في جلسة المقرأة: لو الانقطاع مؤقت (dropped) ننتظر، لو خرج بإرادته نحذفه من القائمة
+      if (dropped) return;
       setState(() {
         _remoteUsers.remove(uid);
       });
