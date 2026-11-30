@@ -142,12 +142,14 @@ class _TermSection extends StatelessWidget {
                     Icon(icon, color: ColorsManager.primaryColor, size: 20.sp),
               ),
               SizedBox(width: 10.w),
-              Text(
-                titleKey.tr(context),
-                style: TextStyle(
-                  fontSize: 16.sp,
-                  fontWeight: FontWeight.bold,
-                  color: ColorsManager.primaryColor,
+              Expanded(
+                child: Text(
+                  titleKey.tr(context),
+                  style: TextStyle(
+                    fontSize: 16.sp,
+                    fontWeight: FontWeight.bold,
+                    color: ColorsManager.primaryColor,
+                  ),
                 ),
               ),
             ],
