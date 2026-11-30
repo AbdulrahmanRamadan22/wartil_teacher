@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
@@ -7,6 +8,7 @@ import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/core/call/call_api_service.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
+import 'package:waratel_app/core/agora/agora_service.dart';
 import 'package:waratel_app/features/notifications/logic/cubit/notifications_cubit.dart';
 import 'package:waratel_app/features/bookings/logic/cubit/bookings_cubit.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_cubit.dart';
@@ -46,6 +48,7 @@ class CallService {
   // ✅ حارس التهيئة — يمنع استدعاء init() مرتين
   bool _isInitialized = false;
   int? _currentTeacherId;
+  String _connectionState = 'DISCONNECTED';
 
   // ───────────────── 1. تهيئة Pusher ─────────────────────
   /// يُستدعى بعد نجاح تسجيل الدخول أو عند إعادة فتح التطبيق
@@ -82,10 +85,10 @@ class CallService {
             apiKey: '59ebef9ba8db4e38530b',
             cluster: 'eu',
             useTLS: true,
-            activityTimeout: 60000,
-            pongTimeout: 30000,
+            activityTimeout: 20000,
+            pongTimeout: 10000,
             maxReconnectionAttempts: 10,
-            maxReconnectGapInSeconds: 30,
+            maxReconnectGapInSeconds: 5,
             onAuthorizer: _onAuthorizer,
             onError: (message, code, error) => debugPrint(
                 '❌ [PUSHER ERROR] message: $message, code: $code, error: $error'),
@@ -93,6 +96,7 @@ class CallService {
                 debugPrint('✅ [PUSHER] Subscribed: $channelName'),
             onEvent: _onPusherEvent,
             onConnectionStateChange: (currentState, previousState) {
+              _connectionState = currentState.toUpperCase();
               debugPrint('🔌 [PUSHER] State: $previousState → $currentState');
             },
           )
@@ -133,6 +137,28 @@ class CallService {
     } catch (e) {
       _isInitialized = false;
       debugPrint('❌ [PUSHER SETUP FAILED] $e');
+    }
+  }
+
+  /// يُستدعى عند عودة التطبيق للواجهة (AppLifecycleState.resumed)
+  /// للتحقق من أن اتصال Pusher ما زال حياً وإعادة وصله فوراً إذا انقطع.
+  Future<void> ensureConnected() async {
+    if (!_isInitialized || _currentTeacherId == null) return;
+    if (_connectionState == 'CONNECTED' || _connectionState == 'CONNECTING') {
+      return;
+    }
+    debugPrint(
+        '🔄 [PUSHER] App resumed & state=$_connectionState — reconnecting...');
+    try {
+      final pusher = await _pusher;
+      await pusher.connect().timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => debugPrint('⚠️ [PUSHER] Reconnect timed out'),
+          );
+    } catch (e) {
+      debugPrint('⚠️ [PUSHER] Reconnect error ($e) — re-initializing...');
+      _isInitialized = false;
+      await initPusher(_currentTeacherId!);
     }
   }
 
@@ -201,12 +227,17 @@ class CallService {
       debugPrint('⚠️ [PUSHER] فشل فك بيانات JSON: $e');
     }
 
+    final statusStr = (data?['status'] ?? data?['call_status'] ?? '')
+        .toString()
+        .toLowerCase();
+
     // 1. أحداث انتهاء المكالمة — بأسماء دقيقة فقط (لا contains).
     //    call.ended على private-teacher.{teacherId}: {call_id, status: ended|cancelled|rejected|missed}
     //    (يُبث عند إنهاء الطالب أو إلغائه أو انتهاء مهلة الرنين 35ث على السيرفر).
-    //    updated.status.call يُبث على قناة الطالب فقط — لا نحتاجه هنا.
+    //    updated.status.call على قناة الطالب فقط — إبقاؤه كاحتياط لا أكثر.
     //    SlotBookingCancelled ليس إنهاء مكالمة (يُعالج أسفل).
-    final bool isStatusEnded = nameLower == 'call.ended';
+    final bool isStatusEnded = nameLower == 'call.ended' ||
+        (nameLower == 'updated.status.call' && statusStr == 'ended');
     final bool isStudentLeft = nameLower == 'studentleft';
 
     if (isStatusEnded || isStudentLeft) {
@@ -230,10 +261,14 @@ class CallService {
 
       debugPrint(
           '🛑 [PUSHER] ✅ انتهاء المكالمة (حدث: "$name", callId: $callIdInt)');
-      _markCallAsEnded(callIdInt);
+      // call.ended بس (StudentLeft مش نهاية — الطالب ممكن يرجع لجلسة مجدولة)
+      // وبنسجّله قبل أي await عشان CallScreen اللي بتتفتح دلوقتي تلحق تشوفه
+      if (isStatusEnded) _markCallEnded(callIdInt);
       _dismissInAppDialog();
       if (isStatusEnded) {
         final uuid = callUuid(callIdStr);
+        _locallyDismissedCallIds
+            .add(callIdStr); // Decline اللي هيطلع بعدها مش من المعلم
         await FlutterCallkitIncoming.endCall(uuid);
         _uuidToCallId.remove(uuid);
       }
@@ -261,8 +296,7 @@ class CallService {
         final String studentName =
             (callData['student_name'] ?? callData['caller_name'] ?? 'طالب')
                 .toString();
-        final String channelName =
-            (callData['channel_name'] ?? '').toString();
+        final String channelName = (callData['channel_name'] ?? '').toString();
 
         if (callId.isEmpty) {
           debugPrint(
@@ -270,12 +304,11 @@ class CallService {
           return;
         }
 
-        final String studentIdStr =
-            (callData['student_id'] ??
-                    callData['caller_id'] ??
-                    callData['user_id'] ??
-                    '')
-                .toString();
+        final String studentIdStr = (callData['student_id'] ??
+                callData['caller_id'] ??
+                callData['user_id'] ??
+                '')
+            .toString();
         final int? studentId = int.tryParse(studentIdStr);
 
         debugPrint(
@@ -295,38 +328,35 @@ class CallService {
       debugPrint(
           '🚀 [PUSHER] ✅ تم التعرف على إشعار من الإدارة! (حدث: "$name")');
       try {
-        final Map<String, dynamic> adminData = (rawData is String)
+        final Map<String, dynamic> data = (rawData is String)
             ? jsonDecode(rawData) as Map<String, dynamic>
             : rawData as Map<String, dynamic>;
 
         debugPrint(
-            '🔔 [PUSHER] الإشعار: ${adminData['title']} - ${adminData['message']}');
+            '🔔 [PUSHER] الإشعار: ${data['title']} - ${data['message']}');
 
-        getIt<NotificationsCubit>().addRealTimeNotification(adminData);
+        getIt<NotificationsCubit>().addRealTimeNotification(data);
 
         // عرض الإشعار في نظام الموبايل
         LocalNotificationService.showNotification(
           id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          title: adminData['title']?.toString() ?? 'إشعار جديد',
-          body: adminData['message']?.toString() ?? '',
-          payload: jsonEncode(adminData),
+          title: data['title']?.toString() ?? 'إشعار جديد',
+          body: data['message']?.toString() ?? '',
+          payload: jsonEncode(data),
         );
       } catch (e) {
         debugPrint('❌ [PUSHER] فشل فك إشعار الإدارة: $e');
       }
     } else if (nameLower == 'studentjoined') {
-      debugPrint(
-          '🎓 [PUSHER] ✅ انضمام طالب للجلسة المجدولة! (حدث: "$name")');
+      debugPrint('🎓 [PUSHER] ✅ انضمام طالب للجلسة المجدولة! (حدث: "$name")');
       try {
         final Map<String, dynamic> eventData = data ??
             ((rawData is String)
                 ? jsonDecode(rawData) as Map<String, dynamic>
                 : rawData as Map<String, dynamic>);
 
-        final callDetails =
-            eventData['call_details'] as Map<String, dynamic>?;
-        final studentName =
-            callDetails?['student_name']?.toString() ?? 'طالب';
+        final callDetails = eventData['call_details'] as Map<String, dynamic>?;
+        final studentName = callDetails?['student_name']?.toString() ?? 'طالب';
 
         // تحديث الحجوزات والشاشة الرئيسية
         try {
@@ -382,30 +412,11 @@ class CallService {
     return '';
   }
 
-  /// Set لحفظ call_ids التي وصلها call.ended مؤخراً (خلال 30 ثانية).
-  /// يمنع دخول المعلم لمكالمة أُلغيت في الفترة بين الضغط على "قبول" وفتح CallScreen.
-  static final Map<int, DateTime> _recentlyEndedCallIds = {};
-
-  static void _markCallAsEnded(int callId) {
-    _recentlyEndedCallIds[callId] = DateTime.now();
-    // تنظيف القديم (أكثر من 60 ثانية)
-    _recentlyEndedCallIds.removeWhere(
-        (_, t) => DateTime.now().difference(t).inSeconds > 60);
-  }
-
-  static bool wasCallRecentlyEnded(int callId) {
-    final t = _recentlyEndedCallIds[callId];
-    if (t == null) return false;
-    return DateTime.now().difference(t).inSeconds < 30;
-  }
-
   /// يبعت endCall للسيرفر فقط لو call_id صالح (> 0). ما يبعتش 0 أبداً.
-  /// [reason] اختياري: 'timeout' عند انتهاء مدة الرنين، null للرفض اليدوي.
   static Future<void> _endCallOnServer(
     CallApiService api,
     String callId, {
     String source = '',
-    String? reason,
   }) async {
     final id = int.tryParse(callId) ?? 0;
     if (id <= 0) {
@@ -414,10 +425,36 @@ class CallService {
       return;
     }
     try {
-      await api.endCall(id, reason: reason);
+      await api.endCall(id);
     } catch (e) {
       debugPrint('⚠️ [CALLKIT] فشل endCall($source) للمكالمة $id: $e');
     }
+  }
+
+  /// مكالمات أنهينا رنينها محلياً (call.ended من السيرفر / زر الرفض في الديالوج / انتهاء المهلة).
+  /// لما نستدعي FlutterCallkitIncoming.endCall()/endAllCalls() الـ plugin بيطلق حدث Decline بنفسه،
+  /// وده مش قرار المعلم — فلازم نتجاهله وما نبعتش /end تاني للسيرفر (كان بيعلّمها rejected للطالب).
+  static final Set<String> _locallyDismissedCallIds = {};
+
+  /// مكالمات وصل لها call.ended مؤخراً. الشاشة والـ Cubit بيستخدموها لتفادي فتح مكالمة منتهية
+  /// (race بين وصول call.ended وفتح CallScreen أو قبول متأخر من المعلم).
+  static final Map<int, DateTime> _recentlyEndedCalls = {};
+
+  static void _markCallEnded(int callId) {
+    final now = DateTime.now();
+    _recentlyEndedCalls[callId] = now;
+    _recentlyEndedCalls
+        .removeWhere((_, t) => now.difference(t) > const Duration(minutes: 5));
+  }
+
+  /// هل انتهت المكالمة [callId] (وصلنا call.ended) خلال آخر [within]؟
+  static bool wasCallRecentlyEnded(
+    int callId, {
+    Duration within = const Duration(seconds: 90),
+  }) {
+    final t = _recentlyEndedCalls[callId];
+    if (t == null) return false;
+    return DateTime.now().difference(t) <= within;
   }
 
   static void _dismissInAppDialog() {
@@ -499,6 +536,8 @@ class CallService {
                       ),
                       onPressed: () async {
                         _dismissInAppDialog();
+                        _locallyDismissedCallIds
+                            .add(callId); // نبعت /end هنا بس، مش مرتين
                         await FlutterCallkitIncoming.endAllCalls();
                         await _endCallOnServer(
                           getIt<CallApiService>(),
@@ -546,15 +585,11 @@ class CallService {
     );
 
     // Fallback: لو حدث Timeout/End من CallKit ما وصلش، الديالوج يتقفل لوحده بعد مدة الرنين.
-    // كذلك نبلّغ السيرفر بـ reason=timeout كـ Fallback إضافي (الـ idempotency تحمينا من التكرار).
+    // (إبلاغ السيرفر بيتم من حدث Timeout بتاع CallKit أو من مهلة السيرفر نفسه)
     _inAppDialogTimer?.cancel();
     _inAppDialogTimer = Timer(_ringDuration, () {
-      debugPrint('⏱️ [IN-APP] انتهت مدة الرنين — إغلاق الديالوج الداخلي وإبلاغ السيرفر');
+      debugPrint('⏱️ [IN-APP] انتهت مدة الرنين — إغلاق الديالوج الداخلي');
       _dismissInAppDialog();
-      try {
-        final api = getIt<CallApiService>();
-        _endCallOnServer(api, callId, source: 'in-app-timer', reason: 'timeout');
-      } catch (_) {}
     });
   }
 
@@ -572,6 +607,10 @@ class CallService {
     int? studentId,
   }) async {
     _lastIncomingCallTime = DateTime.now();
+
+    // تسخين محرك Agora أثناء الرنين: التهيئة ممكن تاخد وقت طويل على الأجهزة/المحاكيات البطيئة،
+    // فلو بدأت بعد القبول الطالب بيخلّص مهلته قبل ما المعلم يدخل القناة. (آمنة لو متكررة)
+    unawaited(getIt<AgoraService>().initialize());
 
     // 1. إظهار نافذة الرنين داخل التطبيق للمعلم إذا كان التطبيق مفتوحاً
     _showInAppCallDialog(
@@ -651,6 +690,33 @@ class CallService {
   }
 
   // ───────────────── 4. الاستماع لقرار المعلم ────────────
+  static bool _callPermissionsRequested = false;
+
+  /// يطلب أذونات ظهور شاشة الرنين على أندرويد (الإشعارات + Full-screen intent).
+  /// استدعيها مرة بعد تسجيل الدخول (في HomeLayout.initState جنب listenToCallEvents).
+  static Future<void> requestCallPermissions() async {
+    if (!Platform.isAndroid || _callPermissionsRequested) return;
+    _callPermissionsRequested = true;
+    try {
+      // أندرويد 13+: إذن الإشعارات
+      await FlutterCallkitIncoming.requestNotificationPermission({
+        'rationaleMessagePermission':
+            'نحتاج إذن الإشعارات لعرض المكالمات الواردة',
+        'postNotificationMessageRequired':
+            'فعّل الإشعارات من الإعدادات لاستقبال المكالمات',
+      });
+
+      // أندرويد 14+: إذن Full-screen intent (يفتح شاشة الإعدادات لو مش ممنوح)
+      final canFullScreen =
+          await FlutterCallkitIncoming.canUseFullScreenIntent();
+      if (canFullScreen != true) {
+        await FlutterCallkitIncoming.requestFullIntentPermission();
+      }
+    } catch (e) {
+      debugPrint('⚠️ [CALLKIT] فشل طلب أذونات المكالمات: $e');
+    }
+  }
+
   static StreamSubscription<CallEvent?>? _callKitSub;
   static String? _lastAcceptedCallId;
   static DateTime? _lastAcceptTime;
@@ -698,6 +764,14 @@ class CallService {
             uuid: callKitParams.id,
           );
 
+          // Decline ناتج عن إنهاء محلي (call.ended / زر الرفض في الديالوج) — مش ضغطة من المعلم
+          if (_locallyDismissedCallIds.remove(callId)) {
+            debugPrint(
+                '⚠️ [CALLKIT] تجاهل Decline: ناتج عن إنهاء محلي للمكالمة $callId (مش قرار المعلم)');
+            _uuidToCallId.remove(callKitParams.id);
+            return;
+          }
+
           // إذا تم قبول هذه المكالمة للتو (مثلاً عبر الديالوج داخل التطبيق ثم استُدعي endAllCalls)،
           // فلا نرسل endCall للخادم حتى لا تُرفض المكالمة عند الطالب!
           if (_lastAcceptedCallId == callId &&
@@ -711,9 +785,7 @@ class CallService {
           // حماية من الإغلاق التلقائي الخاطئ (مثل خطأ عتاد الصوت في Simulator):
           // لو جاء حدث الرفض خلال أقل من 1.5 ثانية من ظهور المكالمة، فهو صادر عن النظام وليس المعلم
           final elapsed = _lastIncomingCallTime != null
-              ? DateTime.now()
-                  .difference(_lastIncomingCallTime!)
-                  .inMilliseconds
+              ? DateTime.now().difference(_lastIncomingCallTime!).inMilliseconds
               : 99999;
           if (elapsed < 1500) {
             debugPrint(
@@ -742,10 +814,11 @@ class CallService {
                 '⚠️ [CALLKIT] تم تجاهل انتهاء الوقت لأن المكالمة قُبلت للتو');
             return;
           }
+          // ما نبعتش /end: السيرفر بيعلّمها missed بعد 35ث (و/end من المعلم بيعلّمها rejected = الطالب يشوف "رفض")
           debugPrint(
-              '❌ [CALLKIT] انتهاء وقت المكالمة: uuid=$id → callId=$callId');
+              '⏱️ [CALLKIT] انتهى وقت الرنين: uuid=$id → callId=$callId — السيرفر هيعلّمها missed');
           _dismissInAppDialog();
-          await _endCallOnServer(api, callId, source: 'timeout', reason: 'timeout');
+          if (callId.isNotEmpty) _locallyDismissedCallIds.add(callId);
           _uuidToCallId.remove(id);
           break;
 
@@ -775,9 +848,9 @@ class CallService {
     _lastAcceptTime = now;
 
     _dismissInAppDialog();
-    await FlutterCallkitIncoming.endAllCalls();
-    // مهلة قصيرة للسماح لنظام iOS بتحرير AVAudioSession بعد إغلاق CallKit
-    await Future.delayed(const Duration(milliseconds: 300));
+    // نقفل رنين المكالمة دي بس (endAllCalls كان بيطلق Decline لمكالمات قديمة عالقة)
+    _locallyDismissedCallIds.add(callId);
+    await FlutterCallkitIncoming.endCall(callUuid(callId));
 
     final int id = int.tryParse(callId) ?? 0;
     if (id == 0) {
@@ -785,32 +858,12 @@ class CallService {
       return;
     }
 
-    // استدعاء /join للحصول على توكن Agora
-    debugPrint('🔄 [CALLKIT] جاري استدعاء joinCall($id)...');
-    final joinData = await api.joinCall(id);
-    if (joinData == null) {
-      debugPrint('❌ [CALLKIT] فشل الحصول على بيانات الانضمام');
-      // أبلغ المعلم أن المكالمة انتهت أو فشل الانضمام
-      final ctx = navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) {
-        ScaffoldMessenger.of(ctx).showSnackBar(
-          const SnackBar(
-            content: Text('المكالمة انتهت أو تعذّر الانضمام إليها'),
-            backgroundColor: Colors.orange,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-      return;
-    }
-    debugPrint('✅ [CALLKIT] تم الحصول على بيانات الانضمام للمكالمة');
-
-    // تحقق من أن المكالمة لم تنته بين لحظة القبول ونجاح /join
+    // المكالمة انتهت (call.ended) قبل ما المعلم يقبل → لا /join ولا شاشة مكالمة
     if (wasCallRecentlyEnded(id)) {
-      debugPrint('⚠️ [CALLKIT] المكالمة $id انتهت أثناء انتظار /join — إلغاء الانتقال للشاشة');
+      debugPrint('⚠️ [CALLKIT] المكالمة $id انتهت قبل القبول — تجاهل');
       final ctx = navigatorKey.currentContext;
       if (ctx != null && ctx.mounted) {
-        ScaffoldMessenger.of(ctx).showSnackBar(
+        ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
           const SnackBar(
             content: Text('المكالمة انتهت قبل الانضمام'),
             backgroundColor: Colors.orange,
@@ -834,18 +887,18 @@ class CallService {
       return;
     }
 
-    // الانتقال لشاشة المكالمة
-    debugPrint('🚀 [NAV] الانتقال لـ CallScreen للطالب "$studentName"...');
+    // الانتقال فوراً لـ CallScreen بدون انتظار /join — CallCubit.joinAndStartCall يتولى /join والدخول لـ Agora
+    debugPrint('🚀 [NAV] الانتقال الفوري لـ CallScreen للطالب "$studentName"...');
     navigatorKey.currentState?.pushNamed(
       Routes.call,
       arguments: {
-        'token': joinData.agoraToken,
-        'channelName': joinData.channelName,
-        'uid': joinData.uid,
+        'token': '',
+        'channelName': channelName,
+        'uid': 0,
         'studentName': studentName,
         'callId': id,
         'studentId': studentId,
-        'hasPreloadedToken': true,
+        'hasPreloadedToken': false,
         'reportableType': 'call',
       },
     );

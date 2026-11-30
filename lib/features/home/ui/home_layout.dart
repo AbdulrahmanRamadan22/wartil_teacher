@@ -29,7 +29,7 @@ class HomeLayout extends StatefulWidget {
   State<HomeLayout> createState() => _HomeLayoutState();
 }
 
-class _HomeLayoutState extends State<HomeLayout> {
+class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
   // ── Lazy Tab Loading ────────────────────────────────────────────────────────
   // Only tab 0 (HomeScreen) is mounted on launch. Other tabs are mounted only when visited,
   // preventing all background screens from firing their APIs simultaneously on boot.
@@ -39,14 +39,17 @@ class _HomeLayoutState extends State<HomeLayout> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 📞 Start listening to calls only after the layout is initialized
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint(
           '🏠 [HOME LAYOUT] Deferring CallService listeners and data load...');
       // 1. Listen for calls using the DI instance
       CallService.listenToCallEvents(getIt<CallApiService>());
+      CallService.requestCallPermissions();
 
       // 2. Load essential initial data first, then secondary data with staggered delays
+      // نؤجل البيانات الثانوية قليلاً حتى ينتهي اشتراك Pusher (/broadcasting/auth) بدون تزاحم
       Future.delayed(const Duration(milliseconds: 250), () async {
         if (!mounted) return;
         debugPrint('🏠 [HOME LAYOUT] Starting essential data load (Profile & Next Booking)...');
@@ -57,13 +60,26 @@ class _HomeLayoutState extends State<HomeLayout> {
         getIt<HomeCubit>().getInitialOnlineStatus();
 
         // Priority 2: Secondary data (Ads & Notifications) after Pusher & Home are settled
-        await Future.delayed(const Duration(milliseconds: 700));
+        await Future.delayed(const Duration(milliseconds: 2500));
         if (!mounted) return;
         debugPrint('🏠 [HOME LAYOUT] Loading secondary data (Ads & Notifications)...');
         getIt<AdsCubit>().getAds();
         getIt<NotificationsCubit>().loadNotifications();
       });
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      getIt<CallService>().ensureConnected();
+    }
   }
 
   @override

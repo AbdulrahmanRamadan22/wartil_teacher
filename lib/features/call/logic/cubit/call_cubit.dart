@@ -260,11 +260,16 @@ class CallCubit extends Cubit<CallState> {
   void _setupAgoraHandlers() {
     _agoraService.onUserJoined = (uid) {
       debugPrint('👥 [CALL_CUBIT] Remote user joined: $uid');
-      remoteUid = uid;
-      studentEverJoined = true;
       // الطالب رجع/دخل: نلغي مهلة السماح لو كانت شغالة
+      final wasDropped = _dropGraceTimer != null;
       _dropGraceTimer?.cancel();
       _dropGraceTimer = null;
+
+      // تجاهل الاستدعاءات المكررة (مثلاً عند فتح الطالب للكاميرا عبر onRemoteVideoStateChanged)
+      if (remoteUid == uid && studentEverJoined && !wasDropped) return;
+
+      remoteUid = uid;
+      studentEverJoined = true;
       // الطالب دخل: نباعد فحص السيرفر (Fallback فقط)
       _scheduleStatusCheck();
       if (!isClosed && !_isEnding) {
