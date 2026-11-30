@@ -136,13 +136,17 @@ class _StarRatingRow extends StatelessWidget {
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'average_rating'.tr(context),
-              style: TextStyle(
-                color: ColorsManager.textSecondaryColor,
-                fontSize: 13.sp,
+            Expanded(
+              child: Text(
+                'average_rating'.tr(context),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: ColorsManager.textSecondaryColor,
+                  fontSize: 13.sp,
+                ),
               ),
             ),
+            SizedBox(width: 8.w),
             Row(
               children: [
                 _buildStars(rating),

@@ -123,13 +123,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'successful_calls'.tr(context),
-                              style: TextStyle(
-                                fontSize: 15.sp,
-                                fontWeight: FontWeight.bold,
-                                color: ColorsManager.textPrimaryColor,
-                                fontFamily: 'Cairo',
+                            Expanded(
+                              child: Text(
+                                'successful_calls'.tr(context),
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15.sp,
+                                  fontWeight: FontWeight.bold,
+                                  color: ColorsManager.textPrimaryColor,
+                                  fontFamily: 'Cairo',
+                                ),
                               ),
                             ),
                             TextButton(
