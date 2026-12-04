@@ -35,6 +35,7 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
   // preventing all background screens from firing their APIs simultaneously on boot.
   // Once mounted, they stay in memory preserving their state and scroll position.
   final Set<int> _visitedTabs = {0};
+  DateTime? _lastResumeRefresh;
 
   @override
   void initState() {
@@ -79,6 +80,12 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       getIt<CallService>().ensureConnected();
+      final now = DateTime.now();
+      if (_lastResumeRefresh == null ||
+          now.difference(_lastResumeRefresh!) > const Duration(seconds: 15)) {
+        _lastResumeRefresh = now;
+        getIt<ProfileCubit>().refreshProfile();
+      }
     }
   }
 

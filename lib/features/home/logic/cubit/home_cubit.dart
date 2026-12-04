@@ -32,9 +32,9 @@ class HomeCubit extends Cubit<HomeState> {
 
   /// Syncs local online status with the authoritative value from `/teacher/profile`.
   Future<void> syncOnlineStatus(bool serverIsOnline) async {
+    await _homeRepo.saveLocalOnlineStatus(serverIsOnline);
     if (isOnline == serverIsOnline) return;
     isOnline = serverIsOnline;
-    await _homeRepo.saveLocalOnlineStatus(serverIsOnline);
     if (!isClosed) emit(HomeOnlineStatusLoaded(isOnline));
   }
 

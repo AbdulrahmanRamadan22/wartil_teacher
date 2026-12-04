@@ -25,8 +25,9 @@ class ToggleOnlineData {
   ToggleOnlineData({required this.isOnline});
 
   factory ToggleOnlineData.fromJson(Map<String, dynamic> json) {
+    final raw = json['is_online'];
     return ToggleOnlineData(
-      isOnline: json['is_online'] ?? false,
+      isOnline: raw == true || raw == 1,
     );
   }
 }

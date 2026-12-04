@@ -13,6 +13,7 @@ import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_cubit.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_state.dart';
 import 'package:waratel_app/features/localization/data/app_localizations.dart';
+import 'package:waratel_app/features/profile/logic/cubit/profile_cubit.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -29,11 +30,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshData() async {
-    if (mounted) {
-      context.read<HomeCubit>().loadSoon();
-      context.read<HomeCubit>().getInitialOnlineStatus();
-      context.read<AdsCubit>().getAds();
-    }
+    if (!mounted) return;
+    await Future.wait([
+      context.read<ProfileCubit>().refreshProfile(),
+      context.read<HomeCubit>().loadSoon(),
+      context.read<AdsCubit>().getAds(),
+    ]);
   }
 
   @override
