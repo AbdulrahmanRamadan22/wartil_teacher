@@ -11,9 +11,12 @@ class HomeRepo extends BaseRepository {
 
   Future<ToggleOnlineResponse> toggleOnline() async {
     final response = await handleApiCall(() => _homeApi.toggleOnline());
-    await SharedPreferencesService.instance
-        .setBool('is_online', response.data.isOnline);
+    await saveLocalOnlineStatus(response.data.isOnline);
     return response;
+  }
+
+  Future<void> saveLocalOnlineStatus(bool isOnline) async {
+    await SharedPreferencesService.instance.setBool('is_online', isOnline);
   }
 
   Future<bool> getLocalOnlineStatus() async {

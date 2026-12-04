@@ -94,7 +94,12 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
       ],
       child: BlocListener<ProfileCubit, ProfileState>(
         listener: (context, state) {
-          if (state is LogoutSuccess) {
+          if (state is ProfileLoaded) {
+            final serverOnline = state.profileResponse.profile?.isOnline;
+            if (serverOnline != null) {
+              getIt<HomeCubit>().syncOnlineStatus(serverOnline);
+            }
+          } else if (state is LogoutSuccess) {
             // إيقاف خدمة الخلفية عند تسجيل الخروج
             CallKeepaliveService.stop();
             Navigator.pushNamedAndRemoveUntil(
