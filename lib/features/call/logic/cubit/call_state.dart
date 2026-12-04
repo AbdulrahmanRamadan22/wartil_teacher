@@ -39,3 +39,9 @@ class CallRemoteUserLeft extends CallState {
   final int uid;
   CallRemoteUserLeft(this.uid);
 }
+
+class CallRemoteVideoUpdated extends CallState {
+  final int uid;
+  final bool isEnabled;
+  CallRemoteVideoUpdated(this.uid, this.isEnabled);
+}

@@ -21,6 +21,7 @@ class AgoraService {
   /// [dropped] = true لو الانقطاع غير مقصود (نت/اتصال) → ينتظر المستهلك رجوعه
   /// [dropped] = false لو المستخدم خرج بإرادته (quit)
   void Function(int uid, bool dropped)? onUserLeft;
+  void Function(int uid, bool enabled)? onRemoteVideoChanged;
   void Function(String error)? onError;
 
   /// تهيئة المحرك مرة واحدة فقط بشكل آمن ضد الاستدعاء المتزامن
@@ -85,7 +86,16 @@ class AgoraService {
             if (state == RemoteVideoState.remoteVideoStateStarting ||
                 state == RemoteVideoState.remoteVideoStateDecoding) {
               onUserJoined?.call(remoteUid);
+              onRemoteVideoChanged?.call(remoteUid, true);
+            } else if (state == RemoteVideoState.remoteVideoStateStopped ||
+                state == RemoteVideoState.remoteVideoStateFailed) {
+              onRemoteVideoChanged?.call(remoteUid, false);
             }
+          },
+          onUserMuteVideo: (connection, remoteUid, muted) {
+            debugPrint(
+                '📹 [AGORA] Remote user $remoteUid video muted=$muted');
+            onRemoteVideoChanged?.call(remoteUid, !muted);
           },
           onError: (err, msg) {
             debugPrint('❌ [AGORA ERROR] $err: $msg');

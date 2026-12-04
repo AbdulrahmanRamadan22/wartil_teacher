@@ -241,7 +241,18 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Widget _buildRemoteVideo(BuildContext context, CallCubit cubit) {
-    if (!_agoraService.isInitialized || cubit.remoteUid == null) {
+    if (!_agoraService.isInitialized ||
+        cubit.remoteUid == null ||
+        !cubit.isRemoteVideoEnabled) {
+      final String statusText;
+      if (!_agoraService.isInitialized) {
+        statusText = 'initializing_call'.tr(context);
+      } else if (cubit.remoteUid == null) {
+        statusText = 'waiting_for_student'.tr(context);
+      } else {
+        statusText = '${widget.studentName} • الكاميرا مغلقة';
+      }
+
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -253,9 +264,7 @@ class _CallScreenState extends State<CallScreen> {
             ),
             SizedBox(height: 20.h),
             Text(
-              !_agoraService.isInitialized
-                  ? 'initializing_call'.tr(context)
-                  : 'waiting_for_student'.tr(context),
+              statusText,
               style: TextStyle(color: Colors.white, fontSize: 16.sp),
             ),
           ],
@@ -264,6 +273,7 @@ class _CallScreenState extends State<CallScreen> {
     }
 
     return RepaintBoundary(
+      key: ValueKey('remote_video_${cubit.remoteUid}'),
       child: AgoraVideoView(
         controller: VideoViewController.remote(
           rtcEngine: _agoraService.engine,

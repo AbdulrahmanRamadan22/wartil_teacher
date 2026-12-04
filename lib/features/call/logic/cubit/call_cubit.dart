@@ -55,6 +55,7 @@ class CallCubit extends Cubit<CallState> {
   int? remoteUid;
   int? callId; // الـ call_session_id الحقيقي على السيرفر
   int? studentId;
+  bool isRemoteVideoEnabled = false;
 
   /// هل دخل الطالب قناة Agora فعلاً في هذه الجلسة؟
   /// (الشاشة بتستخدمه لتتجنب عرض تقرير جلسة لمكالمة ما حصلتش)
@@ -68,6 +69,7 @@ class CallCubit extends Cubit<CallState> {
     _hasLeftChannel = false;
     _isCheckingStatus = false;
     studentEverJoined = false;
+    isRemoteVideoEnabled = false;
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;
     remoteUid = null;
@@ -292,6 +294,16 @@ class CallCubit extends Cubit<CallState> {
         _handleRemoteUserLeft(uid);
       }
     };
+
+    _agoraService.onRemoteVideoChanged = (uid, enabled) {
+      if (remoteUid != null && uid != remoteUid) return;
+      if (isRemoteVideoEnabled == enabled) return;
+      isRemoteVideoEnabled = enabled;
+      debugPrint('📹 [CALL_CUBIT] Remote video enabled=$enabled for uid=$uid');
+      if (!isClosed && !_isEnding) {
+        emit(CallRemoteVideoUpdated(uid, enabled));
+      }
+    };
   }
 
   void _setupPusherListener() {
@@ -480,6 +492,7 @@ class CallCubit extends Cubit<CallState> {
   void _resetAgoraHandlers() {
     _agoraService.onUserJoined = null;
     _agoraService.onUserLeft = null;
+    _agoraService.onRemoteVideoChanged = null;
   }
 
   @override
