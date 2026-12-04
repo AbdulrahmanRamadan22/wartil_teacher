@@ -78,6 +78,7 @@ class CallCubit extends Cubit<CallState> {
   Future<void> joinAndStartCall(int callId, {int? studentId}) async {
     this.callId = callId;
     this.studentId = studentId;
+    CallService.activeCallId = callId;
     _resetSessionFlags();
 
     // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء الصلاحيات أو /join
@@ -160,6 +161,7 @@ class CallCubit extends Cubit<CallState> {
     this.callId = callId;
     this.studentId = studentId;
     isBookingCall = isBooking;
+    CallService.activeCallId = callId;
     _resetSessionFlags();
 
     // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء طلب الصلاحيات
@@ -464,6 +466,9 @@ class CallCubit extends Cubit<CallState> {
     _endCallRequested = true;
 
     _isEnding = true;
+    if (CallService.activeCallId == callId) {
+      CallService.activeCallId = null;
+    }
     _timer?.cancel();
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;
@@ -498,6 +503,9 @@ class CallCubit extends Cubit<CallState> {
   @override
   Future<void> close() async {
     _isEnding = true;
+    if (CallService.activeCallId == callId) {
+      CallService.activeCallId = null;
+    }
     _timer?.cancel();
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;

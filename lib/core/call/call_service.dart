@@ -304,6 +304,22 @@ class CallService {
           return;
         }
 
+        final int callIdInt = int.tryParse(callId) ?? 0;
+        if (callIdInt > 0 && wasCallRecentlyEnded(callIdInt)) {
+          debugPrint(
+              '⚠️ [PUSHER] تجاهل incoming.call لمكالمة منتهية مسبقاً: $callId');
+          return;
+        }
+        if (activeCallId != null) {
+          debugPrint(
+              '⚠️ [PUSHER] تجاهل incoming.call ($callId): المعلم داخل مكالمة نشطة حالياً ($activeCallId)');
+          return;
+        }
+        if (_isDuplicateIncomingCall(callId)) {
+          debugPrint('⚠️ [PUSHER] تجاهل incoming.call مكرر للمكالمة: $callId');
+          return;
+        }
+
         final String studentIdStr = (callData['student_id'] ??
                 callData['caller_id'] ??
                 callData['user_id'] ??
@@ -388,8 +404,22 @@ class CallService {
   }
 
   // ───────────────── 3. إظهار شاشة الرنين ────────────────
+  static int? activeCallId;
+  static final Map<String, DateTime> _recentIncomingCalls = {};
   static DateTime? _lastIncomingCallTime;
   static BuildContext? _inAppDialogContext;
+
+  static bool _isDuplicateIncomingCall(String callId) {
+    final now = DateTime.now();
+    _recentIncomingCalls
+        .removeWhere((_, t) => now.difference(t) > const Duration(minutes: 2));
+    final prev = _recentIncomingCalls[callId];
+    if (prev != null && now.difference(prev) < const Duration(seconds: 45)) {
+      return true;
+    }
+    _recentIncomingCalls[callId] = now;
+    return false;
+  }
 
   /// مدة الرنين — مشتركة بين CallKit والديالوج الداخلي (الرجاء مطابقتها لمهلة السيرفر أو أكبر شوية)
   static const Duration _ringDuration = Duration(seconds: 30);
@@ -538,7 +568,7 @@ class CallService {
                         _dismissInAppDialog();
                         _locallyDismissedCallIds
                             .add(callId); // نبعت /end هنا بس، مش مرتين
-                        await FlutterCallkitIncoming.endAllCalls();
+                        await FlutterCallkitIncoming.endCall(callUuid(callId));
                         await _endCallOnServer(
                           getIt<CallApiService>(),
                           callId,
@@ -560,7 +590,7 @@ class CallService {
                       ),
                       onPressed: () async {
                         _dismissInAppDialog();
-                        await FlutterCallkitIncoming.endAllCalls();
+                        await FlutterCallkitIncoming.endCall(callUuid(callId));
                         try {
                           final api = getIt<CallApiService>();
                           await _handleAccept(
