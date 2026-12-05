@@ -48,6 +48,7 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
       // 1. Listen for calls using the DI instance
       CallService.listenToCallEvents(getIt<CallApiService>());
       CallService.requestCallPermissions();
+      getIt<CallService>().syncIosVoipToken(getIt<CallApiService>());
 
       // 2. Load essential initial data first, then secondary data with staggered delays
       // نؤجل البيانات الثانوية قليلاً حتى ينتهي اشتراك Pusher (/broadcasting/auth) بدون تزاحم
@@ -80,6 +81,7 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       getIt<CallService>().ensureConnected();
+      getIt<CallService>().syncIosVoipToken(getIt<CallApiService>());
       final now = DateTime.now();
       if (_lastResumeRefresh == null ||
           now.difference(_lastResumeRefresh!) > const Duration(seconds: 15)) {

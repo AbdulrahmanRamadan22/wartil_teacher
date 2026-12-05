@@ -36,6 +36,7 @@ class ApiConstants {
   static String teacherCallDetail(int callId) => 'teacher/calls/$callId';
   static String teacherJoinCall(int callId) => 'teacher/call/$callId/join';
   static String teacherEndCall(int callId) => 'teacher/call/$callId/end';
+  static const String teacherVoipToken = 'teacher/voip-token';
 
   // Agora
   static String agoraAppId = dotenv.get('AGORA_APP_ID',

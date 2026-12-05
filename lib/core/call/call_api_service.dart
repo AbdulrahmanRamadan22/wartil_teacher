@@ -64,4 +64,46 @@ class CallApiService {
       return false;
     }
   }
+
+  /// POST /api/teacher/voip-token
+  /// يسجل VoIP PushKit token لجهاز المعلم على iOS لاستقبال المكالمات في الخلفية
+  Future<bool> registerVoipToken({
+    required String voipToken,
+    required String environment,
+  }) async {
+    try {
+      final response = await _dio.post(
+        ApiConstants.teacherVoipToken,
+        data: {
+          'voip_token': voipToken,
+          'platform': 'ios',
+          'environment': environment,
+          'bundle_id': 'com.wartilteacher.app',
+        },
+      );
+      final respBody = response.data as Map<String, dynamic>;
+      return respBody['status'] == true;
+    } catch (e) {
+      debugPrint('❌ registerVoipToken error: $e');
+      return false;
+    }
+  }
+
+  /// DELETE /api/teacher/voip-token
+  /// يحذف VoIP token عند تسجيل الخروج أو حذف الحساب
+  Future<bool> deleteVoipToken({String? voipToken}) async {
+    try {
+      final response = await _dio.delete(
+        ApiConstants.teacherVoipToken,
+        data: (voipToken != null && voipToken.isNotEmpty)
+            ? {'voip_token': voipToken}
+            : null,
+      );
+      final respBody = response.data as Map<String, dynamic>;
+      return respBody['status'] == true;
+    } catch (e) {
+      debugPrint('❌ deleteVoipToken error: $e');
+      return false;
+    }
+  }
 }

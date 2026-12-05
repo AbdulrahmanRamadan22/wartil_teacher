@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
@@ -266,7 +267,9 @@ class CallService {
       if (isStatusEnded) _markCallEnded(callIdInt);
       _dismissInAppDialog();
       if (isStatusEnded) {
-        final uuid = callUuid(callIdStr);
+        final serverUuid =
+            (data?['call_uuid'] ?? data?['uuid'] ?? '').toString().trim();
+        final uuid = serverUuid.isNotEmpty ? serverUuid : callUuid(callIdStr);
         _locallyDismissedCallIds
             .add(callIdStr); // Decline اللي هيطلع بعدها مش من المعلم
         await FlutterCallkitIncoming.endCall(uuid);
@@ -326,6 +329,8 @@ class CallService {
                 '')
             .toString();
         final int? studentId = int.tryParse(studentIdStr);
+        final String serverCallUuid =
+            (callData['call_uuid'] ?? callData['uuid'] ?? '').toString().trim();
 
         debugPrint(
             '📞 [PUSHER] جاري إظهار شاشة الرنين: callId=$callId, student=$studentName, channel=$channelName, studentId=$studentId');
@@ -335,6 +340,7 @@ class CallService {
           studentName: studentName,
           channelName: channelName,
           studentId: studentId,
+          serverCallUuid: serverCallUuid,
         );
       } catch (e) {
         debugPrint('❌ [PUSHER] فشل فك تشفير بيانات الحدث: $e');
@@ -623,11 +629,10 @@ class CallService {
     });
   }
 
-  /// UUID ثابت وموثوق مشتق من callId باستخدام RFC 4122 v5
+  /// UUID ثابت وموثوق مشتق من callId باستخدام RFC 4122 v5 (مطابق للسيرفر: Uuid.NAMESPACE_URL + call_id)
   static String callUuid(String callId) {
     if (callId.isEmpty) return '00000000-0000-4000-8000-000000000000';
-    return _uuid.v5(
-        '6ba7b811-9dad-11d1-80b4-00c04fd430c8', 'wartil-call-$callId');
+    return _uuid.v5('6ba7b811-9dad-11d1-80b4-00c04fd430c8', callId);
   }
 
   Future<void> _showIncomingCall({
@@ -635,6 +640,7 @@ class CallService {
     required String studentName,
     required String channelName,
     int? studentId,
+    String serverCallUuid = '',
   }) async {
     _lastIncomingCallTime = DateTime.now();
 
@@ -656,7 +662,8 @@ class CallService {
     );
 
     // 2. إظهار شاشة رنين CallKit للنظام
-    final String uuid = callUuid(callId);
+    final String uuid =
+        serverCallUuid.isNotEmpty ? serverCallUuid : callUuid(callId);
     _uuidToCallId[uuid] = callId; // ربط UUID → call_id الحقيقي (لحدث Timeout)
     final params = CallKitParams(
       id: uuid,
@@ -939,7 +946,44 @@ class CallService {
     );
   }
 
-  // ───────────────── 6. قطع الاتصال عند الخروج ────────────
+  // ───────────────── 6. مزامنة VoIP Token على iOS ────────
+  String? _lastSyncedVoipToken;
+
+  /// يجلب VoIP PushKit token على iOS ويرفعه للسيرفر مرة واحدة لكل جلسة/تغيير
+  Future<void> syncIosVoipToken(CallApiService api) async {
+    if (!Platform.isIOS) return;
+    try {
+      final dynamic raw = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
+      final String token = (raw?.toString() ?? '').trim();
+      if (token.isEmpty || token == _lastSyncedVoipToken) return;
+
+      final String env = kDebugMode ? 'sandbox' : 'production';
+      final ok = await api.registerVoipToken(
+        voipToken: token,
+        environment: env,
+      );
+      if (ok) {
+        _lastSyncedVoipToken = token;
+        debugPrint('✅ [VOIP] Synced iOS VoIP token ($env)');
+      }
+    } catch (e) {
+      debugPrint('⚠️ [VOIP] Failed to sync iOS VoIP token: $e');
+    }
+  }
+
+  /// يحذف VoIP token من السيرفر عند تسجيل الخروج
+  Future<void> unregisterVoipToken(CallApiService api) async {
+    if (!Platform.isIOS) return;
+    try {
+      await api.deleteVoipToken(voipToken: _lastSyncedVoipToken);
+      _lastSyncedVoipToken = null;
+      debugPrint('✅ [VOIP] Unregistered iOS VoIP token');
+    } catch (e) {
+      debugPrint('⚠️ [VOIP] Failed to unregister iOS VoIP token: $e');
+    }
+  }
+
+  // ───────────────── 7. قطع الاتصال عند الخروج ────────────
   Future<void> dispose() async {
     // ── إيقاف Foreground Service ──
     await CallKeepaliveService.stop();

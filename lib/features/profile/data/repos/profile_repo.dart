@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/profile_api.dart';
 import '../models/profile_models.dart';
 
+import '../../../../core/call/call_api_service.dart';
 import '../../../../core/call/call_service.dart';
 import '../../../../core/di/dependency_injection.dart';
 
@@ -26,6 +27,9 @@ class ProfileRepo {
   /// Logout — clear saved token and user data
   Future<void> logout() async {
     try {
+      await getIt<CallService>().unregisterVoipToken(getIt<CallApiService>());
+    } catch (_) {}
+    try {
       await _profileApi.logout();
     } catch (_) {
       // Even if API call fails, clear local data
@@ -41,6 +45,9 @@ class ProfileRepo {
   /// Delete account permanently — call API and clear local cache/services
   Future<String> deleteAccount() async {
     try {
+      try {
+        await getIt<CallService>().unregisterVoipToken(getIt<CallApiService>());
+      } catch (_) {}
       final response = await _profileApi.deleteAccount();
       final message =
           response['message']?.toString() ?? 'Account deleted successfully.';
