@@ -180,16 +180,34 @@ class CallService {
             'Authorization': 'Bearer $token',
             'Accept': 'application/json',
           },
-          sendTimeout: const Duration(seconds: 5),
-          receiveTimeout: const Duration(seconds: 5),
+          sendTimeout: const Duration(seconds: 12),
+          receiveTimeout: const Duration(seconds: 12),
         ),
       );
-      debugPrint('✅ [PUSHER AUTH] Auth successful for channel: $channelName');
-      return response.data;
+      final raw = response.data;
+      if (raw is Map &&
+          raw['auth'] is String &&
+          (raw['auth'] as String).isNotEmpty) {
+        // iOS plugin casts authData as [String: String] and force-unwraps ["auth"]!
+        final result = <String, String>{
+          'auth': raw['auth'] as String,
+        };
+        if (raw['channel_data'] != null) {
+          result['channel_data'] = raw['channel_data'].toString();
+        }
+        if (raw['shared_secret'] != null) {
+          result['shared_secret'] = raw['shared_secret'].toString();
+        }
+        debugPrint('✅ [PUSHER AUTH] Auth successful for channel: $channelName');
+        return result;
+      }
+      debugPrint(
+          '⚠️ [PUSHER AUTH] Invalid auth response for $channelName: $raw');
+      return null;
     } catch (e) {
       debugPrint(
           '❌ [PUSHER AUTH ERROR] Auth failed for channel $channelName: $e');
-      return {"error": "Auth failed"};
+      return null;
     }
   }
 
