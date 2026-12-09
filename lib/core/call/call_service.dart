@@ -882,11 +882,53 @@ class CallService {
           _uuidToCallId.remove(id);
           break;
 
+        // 📲 تم تحديث VoIP PushKit token على iOS → نرفعه فوراً للسيرفر
+        case CallEventActionDidUpdateDevicePushTokenVoip():
+          getIt<CallService>().syncIosVoipToken(api);
+          break;
+
         default:
           debugPrint('ℹ️ [CALLKIT] حدث غير معالج: ${event.eventName}');
           break;
       }
     });
+
+    // 🔄 iOS Cold-Start: لو التطبيق كان مغلقاً تماماً والمعلم ضغط "قبول" من CallKit،
+    // قد يكون حدث Accept أُطلق قبل اشتراك onEvent — نفحص activeCalls للتحقق.
+    _checkAcceptedCallOnStartup(api);
+  }
+
+  static Future<void> _checkAcceptedCallOnStartup(CallApiService api) async {
+    try {
+      final activeCalls = await FlutterCallkitIncoming.activeCalls();
+      for (final call in activeCalls) {
+        if (call.isAccepted == true) {
+          final String callId = _resolveCallId(
+            extraCallId: call.extra?['call_id'],
+            uuid: call.id,
+          );
+          if (callId.isEmpty) continue;
+          final String studentName = call.nameCaller ?? 'طالب';
+          final String channelName =
+              (call.extra?['channel_name'] ?? '').toString();
+          final int studentId = int.tryParse(
+                  (call.extra?['student_id'] ?? '').toString()) ??
+              0;
+          debugPrint(
+              '🚀 [CALLKIT] استرجاع مكالمة مقبولة عند فتح التطبيق: callId=$callId');
+          await _handleAccept(
+            callId: callId,
+            channelName: channelName,
+            studentName: studentName,
+            studentId: studentId,
+            api: api,
+          );
+          break;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ [CALLKIT] _checkAcceptedCallOnStartup error: $e');
+    }
   }
 
   // ───────────────── 5. معالجة القبول ────────────────────
