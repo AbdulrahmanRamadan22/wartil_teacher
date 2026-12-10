@@ -6,6 +6,7 @@ import flutter_callkit_incoming
 @main
 @objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate {
   private var voipRegistry: PKPushRegistry?
+  private let nativeLogsKey = "wartil_native_voip_logs"
 
   override func application(
     _ application: UIApplication,
@@ -13,12 +14,46 @@ import flutter_callkit_incoming
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
 
+    if let controller = window?.rootViewController as? FlutterViewController {
+      let diagChannel = FlutterMethodChannel(
+        name: "com.wartilteacher.app/diagnostics",
+        binaryMessenger: controller.binaryMessenger
+      )
+      diagChannel.setMethodCallHandler { [weak self] call, result in
+        guard let self = self else {
+          result([])
+          return
+        }
+        if call.method == "getNativeVoipLogs" {
+          result(UserDefaults.standard.stringArray(forKey: self.nativeLogsKey) ?? [])
+        } else if call.method == "clearNativeVoipLogs" {
+          UserDefaults.standard.removeObject(forKey: self.nativeLogsKey)
+          result(nil)
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+
     let registry = PKPushRegistry(queue: DispatchQueue.main)
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
     self.voipRegistry = registry
+    appendNativeLog("App launched & PKPushRegistry registered (pluginReady=\(SwiftFlutterCallkitIncomingPlugin.sharedInstance != nil))")
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func appendNativeLog(_ message: String) {
+    let df = DateFormatter()
+    df.dateFormat = "HH:mm:ss.SSS"
+    let entry = "[\(df.string(from: Date()))] [iOS] \(message)"
+    var logs = UserDefaults.standard.stringArray(forKey: nativeLogsKey) ?? []
+    logs.append(entry)
+    if logs.count > 60 {
+      logs.removeFirst(logs.count - 60)
+    }
+    UserDefaults.standard.set(logs, forKey: nativeLogsKey)
   }
 
   // MARK: - PKPushRegistryDelegate
@@ -30,6 +65,8 @@ import flutter_callkit_incoming
   ) {
     guard type == .voIP else { return }
     let deviceToken = credentials.token.map { String(format: "%02x", $0) }.joined()
+    let preview = String(deviceToken.prefix(12))
+    appendNativeLog("didUpdate VoIP token: \(preview)... (len=\(deviceToken.count), pluginReady=\(SwiftFlutterCallkitIncomingPlugin.sharedInstance != nil))")
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(deviceToken)
   }
 
@@ -38,6 +75,7 @@ import flutter_callkit_incoming
     didInvalidatePushTokenFor type: PKPushType
   ) {
     guard type == .voIP else { return }
+    appendNativeLog("didInvalidatePushTokenFor VoIP")
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP("")
   }
 
@@ -77,6 +115,8 @@ import flutter_callkit_incoming
       extra["call_uuid"] = uuid
     }
 
+    appendNativeLog("didReceiveIncomingPush: event=\(event), uuid=\(uuid), call_id=\(extra["call_id"] ?? "nil"), pluginReady=\(SwiftFlutterCallkitIncomingPlugin.sharedInstance != nil)")
+
     let data = flutter_callkit_incoming.Data(
       id: uuid,
       nameCaller: nameCaller,
@@ -92,18 +132,20 @@ import flutter_callkit_incoming
     data.extra = extra as NSDictionary
 
     guard let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance else {
+      appendNativeLog("ERROR: SwiftFlutterCallkitIncomingPlugin.sharedInstance is nil!")
       completion()
       return
     }
 
     if event == "call_ended" {
-      // Apple requires reporting a CallKit call for every VoIP push before ending it.
-      plugin.showCallkitIncoming(data, fromPushKit: true) {
+      plugin.showCallkitIncoming(data, fromPushKit: true) { [weak self] in
+        self?.appendNativeLog("CallKit shown+ended for call_ended uuid=\(uuid)")
         plugin.endCall(data)
         completion()
       }
     } else {
-      plugin.showCallkitIncoming(data, fromPushKit: true) {
+      plugin.showCallkitIncoming(data, fromPushKit: true) { [weak self] in
+        self?.appendNativeLog("CallKit shown for incoming_call uuid=\(uuid)")
         completion()
       }
     }

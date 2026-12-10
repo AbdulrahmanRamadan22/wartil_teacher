@@ -6,6 +6,7 @@ import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/features/profile/logic/cubit/profile_cubit.dart';
 import 'package:waratel_app/features/profile/logic/cubit/profile_state.dart';
 import 'package:waratel_app/features/profile/data/models/profile_models.dart';
+import 'package:waratel_app/features/diagnostics/ui/diagnostics_screen.dart';
 import 'package:waratel_app/features/localization/data/app_localizations.dart';
 import 'package:waratel_app/features/localization/logic/cubit/locale_cubit.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -156,6 +157,19 @@ class CustomDrawer extends StatelessWidget {
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.pushNamed(context, Routes.terms);
+                      },
+                    ),
+                    _DrawerMenuItem(
+                      icon: Icons.bug_report_outlined,
+                      label: 'سجل التشخيص (Logs)',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const DiagnosticsScreen(),
+                          ),
+                        );
                       },
                     ),
                     _DrawerMenuItem(

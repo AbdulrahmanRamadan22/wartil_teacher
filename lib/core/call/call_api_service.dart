@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/core/networking/api_constants.dart';
 
 /// نموذج بيانات المكالمة المستلمة من الـ API عند الانضمام
@@ -82,8 +83,14 @@ class CallApiService {
         },
       );
       final respBody = response.data as Map<String, dynamic>;
-      return respBody['status'] == true;
+      final ok = respBody['status'] == true;
+      AppLogger.instance.log(
+        'VOIP_API',
+        'POST voip-token ($environment) -> status=${response.statusCode}, body=$respBody',
+      );
+      return ok;
     } catch (e) {
+      AppLogger.instance.log('VOIP_API', 'POST voip-token ERROR: $e');
       debugPrint('❌ registerVoipToken error: $e');
       return false;
     }

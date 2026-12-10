@@ -10,6 +10,7 @@ import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/core/call/call_api_service.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
+import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/features/notifications/logic/cubit/notifications_cubit.dart';
 import 'package:waratel_app/features/bookings/logic/cubit/bookings_cubit.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_cubit.dart';
@@ -91,13 +92,21 @@ class CallService {
             maxReconnectionAttempts: 10,
             maxReconnectGapInSeconds: 5,
             onAuthorizer: _onAuthorizer,
-            onError: (message, code, error) => debugPrint(
-                '❌ [PUSHER ERROR] message: $message, code: $code, error: $error'),
-            onSubscriptionSucceeded: (channelName, data) =>
-                debugPrint('✅ [PUSHER] Subscribed: $channelName'),
+            onError: (message, code, error) {
+              AppLogger.instance.log(
+                  'PUSHER', 'ERROR message=$message code=$code error=$error');
+              debugPrint(
+                  '❌ [PUSHER ERROR] message: $message, code: $code, error: $error');
+            },
+            onSubscriptionSucceeded: (channelName, data) {
+              AppLogger.instance.log('PUSHER', 'Subscribed: $channelName');
+              debugPrint('✅ [PUSHER] Subscribed: $channelName');
+            },
             onEvent: _onPusherEvent,
             onConnectionStateChange: (currentState, previousState) {
               _connectionState = currentState.toUpperCase();
+              AppLogger.instance
+                  .log('PUSHER', 'State: $previousState -> $currentState');
               debugPrint('🔌 [PUSHER] State: $previousState → $currentState');
             },
           )
@@ -205,6 +214,8 @@ class CallService {
           '⚠️ [PUSHER AUTH] Invalid auth response for $channelName: $raw');
       return null;
     } catch (e) {
+      AppLogger.instance
+          .log('PUSHER_AUTH', 'Failed for $channelName: $e');
       debugPrint(
           '❌ [PUSHER AUTH ERROR] Auth failed for channel $channelName: $e');
       return null;
@@ -734,6 +745,8 @@ class CallService {
       ),
     );
 
+    AppLogger.instance.log(
+        'CALLKIT', 'showCallkitIncoming uuid=$uuid callId=$callId');
     await FlutterCallkitIncoming.showCallkitIncoming(params);
 
     // التحقق من أن المكالمة تم تسجيلها بالفعل في CallKit
@@ -1010,23 +1023,31 @@ class CallService {
   String? _lastSyncedVoipToken;
 
   /// يجلب VoIP PushKit token على iOS ويرفعه للسيرفر مرة واحدة لكل جلسة/تغيير
-  Future<void> syncIosVoipToken(CallApiService api) async {
+  Future<void> syncIosVoipToken(CallApiService api, {bool force = false}) async {
     if (!Platform.isIOS) return;
     try {
       final dynamic raw = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
       final String token = (raw?.toString() ?? '').trim();
-      if (token.isEmpty || token == _lastSyncedVoipToken) return;
+      if (token.isEmpty) {
+        AppLogger.instance.log('VOIP', 'getDevicePushTokenVoIP returned EMPTY');
+        return;
+      }
+      if (!force && token == _lastSyncedVoipToken) return;
 
       final String env = kDebugMode ? 'sandbox' : 'production';
+      final preview = token.length > 12 ? '${token.substring(0, 12)}...' : token;
+      AppLogger.instance.log('VOIP', 'Syncing token $preview ($env, force=$force)');
       final ok = await api.registerVoipToken(
         voipToken: token,
         environment: env,
       );
       if (ok) {
         _lastSyncedVoipToken = token;
+        AppLogger.instance.log('VOIP', 'Synced iOS VoIP token ($env) OK');
         debugPrint('✅ [VOIP] Synced iOS VoIP token ($env)');
       }
     } catch (e) {
+      AppLogger.instance.log('VOIP', 'syncIosVoipToken ERROR: $e');
       debugPrint('⚠️ [VOIP] Failed to sync iOS VoIP token: $e');
     }
   }
