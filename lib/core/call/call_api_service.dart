@@ -37,11 +37,15 @@ class CallApiService {
       final response = await _dio.post(ApiConstants.teacherJoinCall(callId));
       final body = response.data as Map<String, dynamic>;
       if (body['status'] == true) {
+        AppLogger.instance.log('CALL_API', 'join($callId) -> 200 OK');
         return JoinCallData.fromJson(body['data'] as Map<String, dynamic>);
       }
+      AppLogger.instance
+          .log('CALL_API', 'join($callId) -> status=false: ${body['message']}');
       debugPrint('❌ joinCall: status=false → ${body['message']}');
       return null;
     } catch (e) {
+      AppLogger.instance.log('CALL_API', 'join($callId) ERROR: $e');
       debugPrint('❌ joinCall error: $e');
       return null;
     }
@@ -59,8 +63,11 @@ class CallApiService {
         data: body.isEmpty ? null : body,
       );
       final respBody = response.data as Map<String, dynamic>;
+      AppLogger.instance.log(
+          'CALL_API', 'end($callId, reason=$reason) -> ${respBody['status']}');
       return respBody['status'] == true;
     } catch (e) {
+      AppLogger.instance.log('CALL_API', 'end($callId) ERROR: $e');
       debugPrint('❌ endCall error: $e');
       return false;
     }

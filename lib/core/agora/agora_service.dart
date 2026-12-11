@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/core/networking/api_constants.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 
@@ -66,13 +67,26 @@ class AgoraService {
       _engine!.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (connection, elapsed) {
+            AppLogger.instance.log(
+              'AGORA',
+              'Joined channel=${connection.channelId} uid=${connection.localUid} (${elapsed}ms)',
+            );
             debugPrint('✅ [AGORA] Joined channel successfully');
           },
+          onConnectionStateChanged: (connection, state, reason) {
+            AppLogger.instance.log(
+              'AGORA',
+              'ConnectionState=$state reason=$reason',
+            );
+          },
           onUserJoined: (connection, uid, elapsed) {
+            AppLogger.instance.log('AGORA', 'Remote user joined uid=$uid');
             debugPrint('👥 [AGORA] Remote user joined: $uid');
             onUserJoined?.call(uid);
           },
           onUserOffline: (connection, uid, reason) {
+            AppLogger.instance
+                .log('AGORA', 'Remote user left uid=$uid reason=$reason');
             debugPrint('👥 [AGORA] Remote user left: $uid | Reason: $reason');
             onUserLeft?.call(
               uid,
@@ -98,6 +112,7 @@ class AgoraService {
             onRemoteVideoChanged?.call(remoteUid, !muted);
           },
           onError: (err, msg) {
+            AppLogger.instance.log('AGORA_ERR', '$err: $msg');
             debugPrint('❌ [AGORA ERROR] $err: $msg');
             onError?.call(msg);
           },

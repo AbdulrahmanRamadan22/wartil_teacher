@@ -820,6 +820,8 @@ class CallService {
                   (callKitParams.extra?['student_id'] ?? '').toString()) ??
               0;
 
+          AppLogger.instance.log(
+              'CALLKIT', 'Accept callId=$callId channel=$channelName');
           debugPrint(
               '✅ [CALLKIT] قبول المكالمة: $callId | الطالب: $studentName | قناة: $channelName | studentId: $studentId');
           _dismissInAppDialog();
@@ -868,6 +870,7 @@ class CallService {
             return;
           }
 
+          AppLogger.instance.log('CALLKIT', 'Decline callId=$callId');
           debugPrint('❌ [CALLKIT] المعلم ضغط رفض: $callId');
           _dismissInAppDialog();
           await _endCallOnServer(api, callId, source: 'decline');
@@ -890,6 +893,7 @@ class CallService {
             return;
           }
           // ما نبعتش /end: السيرفر بيعلّمها missed بعد 35ث (و/end من المعلم بيعلّمها rejected = الطالب يشوف "رفض")
+          AppLogger.instance.log('CALLKIT', 'Timeout callId=$callId');
           debugPrint(
               '⏱️ [CALLKIT] انتهى وقت الرنين: uuid=$id → callId=$callId — السيرفر هيعلّمها missed');
           _dismissInAppDialog();
@@ -1005,6 +1009,7 @@ class CallService {
     }
 
     // الانتقال فوراً لـ CallScreen بدون انتظار /join — CallCubit.joinAndStartCall يتولى /join والدخول لـ Agora
+    AppLogger.instance.log('NAV', 'Opening CallScreen callId=$id');
     debugPrint('🚀 [NAV] الانتقال الفوري لـ CallScreen للطالب "$studentName"...');
     navigatorKey.currentState?.pushNamed(
       Routes.call,
