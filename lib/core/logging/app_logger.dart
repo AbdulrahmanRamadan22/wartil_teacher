@@ -61,11 +61,9 @@ class AppLogger {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(_prefsKey) ?? const [];
       if (saved.isNotEmpty) {
-        final current = List<String>.from(_entries);
-        _entries
-          ..clear()
-          ..addAll(saved)
-          ..addAll(current);
+        final seen = _entries.toSet();
+        final uniqueSaved = saved.where((e) => !seen.contains(e)).toList();
+        _entries.insertAll(0, uniqueSaved);
         if (_entries.length > _maxEntries) {
           _entries.removeRange(0, _entries.length - _maxEntries);
         }

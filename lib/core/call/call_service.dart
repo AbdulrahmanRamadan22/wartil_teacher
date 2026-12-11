@@ -154,7 +154,9 @@ class CallService {
   /// للتحقق من أن اتصال Pusher ما زال حياً وإعادة وصله فوراً إذا انقطع.
   Future<void> ensureConnected() async {
     if (!_isInitialized || _currentTeacherId == null) return;
-    if (_connectionState == 'CONNECTED' || _connectionState == 'CONNECTING') {
+    if (_connectionState == 'CONNECTED' ||
+        _connectionState == 'CONNECTING' ||
+        _connectionState == 'RECONNECTING') {
       return;
     }
     debugPrint(
