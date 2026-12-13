@@ -969,9 +969,11 @@ class CallService {
     _lastAcceptTime = now;
 
     _dismissInAppDialog();
-    // نقفل رنين المكالمة دي بس (endAllCalls كان بيطلق Decline لمكالمات قديمة عالقة)
-    _locallyDismissedCallIds.add(callId);
-    await FlutterCallkitIncoming.endCall(callUuid(callId));
+    // على Android نقفل شاشة رنين CallKit، أما على iOS فـ CallKit يدير جلسة الصوت وشريط المكالمة
+    if (!Platform.isIOS) {
+      _locallyDismissedCallIds.add(callId);
+      await FlutterCallkitIncoming.endCall(callUuid(callId));
+    }
 
     final int id = int.tryParse(callId) ?? 0;
     if (id == 0) {
