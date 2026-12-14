@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../../../core/agora/agora_service.dart';
 import '../../../../core/call/call_service.dart';
@@ -479,6 +480,10 @@ class CallCubit extends Cubit<CallState> {
     await _leaveChannelOnce();
 
     if (callId != null) {
+      try {
+        await FlutterCallkitIncoming.endCall(
+            CallService.callUuid(callId.toString()));
+      } catch (_) {}
       try {
         if (isBookingCall) {
           debugPrint(
