@@ -111,10 +111,35 @@ class _CallScreenState extends State<CallScreen> {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) {
+        final effectiveCallId = widget.callId ?? 0;
+        final pendingCubit = effectiveCallId > 0
+            ? CallService.takePendingCallCubit(effectiveCallId)
+            : null;
+        if (pendingCubit != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
+            final s = pendingCubit.state;
+            if (s is CallError) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(s.message), backgroundColor: Colors.red),
+              );
+              Navigator.pop(context);
+            } else if (s is CallRemoteUserLeft && !_hasEndedOrLeft) {
+              if (!pendingCubit.studentEverJoined) {
+                _hasEndedOrLeft = true;
+                pendingCubit.endCall();
+                Navigator.of(context).pop();
+              } else {
+                _showReportDialog(context, pendingCubit);
+              }
+            }
+          });
+          return pendingCubit;
+        }
+
         final cubit = getIt<CallCubit>();
 
         // لو المكالمة انتهت أثناء فتح الشاشة (race condition بين call.ended و pushNamed)
-        final effectiveCallId = widget.callId ?? 0;
         if (effectiveCallId > 0 &&
             CallService.wasCallRecentlyEnded(effectiveCallId)) {
           debugPrint(

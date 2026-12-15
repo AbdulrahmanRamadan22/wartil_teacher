@@ -157,14 +157,17 @@ import flutter_callkit_incoming
 
   func onAccept(_ call: Call, _ action: CXAnswerCallAction) {
     appendNativeLog("CallKit onAccept uuid=\(call.uuid.uuidString)")
+    action.fulfill()
   }
 
   func onDecline(_ call: Call, _ action: CXEndCallAction) {
     appendNativeLog("CallKit onDecline uuid=\(call.uuid.uuidString)")
+    action.fulfill()
   }
 
   func onEnd(_ call: Call, _ action: CXEndCallAction) {
     appendNativeLog("CallKit onEnd uuid=\(call.uuid.uuidString)")
+    action.fulfill()
   }
 
   func onTimeOut(_ call: Call) {

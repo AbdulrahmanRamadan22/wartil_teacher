@@ -11,6 +11,7 @@ import 'package:waratel_app/core/call/call_api_service.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
 import 'package:waratel_app/core/logging/app_logger.dart';
+import 'package:waratel_app/features/call/logic/cubit/call_cubit.dart';
 import 'package:waratel_app/features/notifications/logic/cubit/notifications_cubit.dart';
 import 'package:waratel_app/features/bookings/logic/cubit/bookings_cubit.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_cubit.dart';
@@ -442,6 +443,19 @@ class CallService {
 
   // ───────────────── 3. إظهار شاشة الرنين ────────────────
   static int? activeCallId;
+  static CallCubit? _pendingCallCubit;
+  static int? _pendingCallCubitId;
+
+  /// يأخذ CallCubit الذي بدأ الاتصال مسبقاً في الخلفية عند قبول CallKit
+  static CallCubit? takePendingCallCubit(int callId) {
+    if (_pendingCallCubit != null && _pendingCallCubitId == callId) {
+      final cubit = _pendingCallCubit;
+      _pendingCallCubit = null;
+      _pendingCallCubitId = null;
+      return cubit;
+    }
+    return null;
+  }
   static final Map<String, DateTime> _recentIncomingCalls = {};
   static DateTime? _lastIncomingCallTime;
   static BuildContext? _inAppDialogContext;
@@ -1001,6 +1015,23 @@ class CallService {
       return;
     }
 
+    // بدء /join والانضمام لـ Agora فوراً حتى لو الهاتف مقفول أو التطبيق في الخلفية
+    // لأن Flutter لا يبني CallScreen (BlocProvider.create) إلا عند فتح الواجهة
+    if (_pendingCallCubit != null && _pendingCallCubitId != id) {
+      try {
+        await _pendingCallCubit?.close();
+      } catch (_) {}
+      _pendingCallCubit = null;
+      _pendingCallCubitId = null;
+    }
+    if (_pendingCallCubit == null) {
+      final cubit = getIt<CallCubit>();
+      _pendingCallCubit = cubit;
+      _pendingCallCubitId = id;
+      AppLogger.instance.log('CALLKIT', 'Starting headless CallCubit callId=$id');
+      unawaited(cubit.joinAndStartCall(id, studentId: studentId));
+    }
+
     // انتظر حتى يصبح الـ Navigator جاهزاً
     int retryCount = 0;
     while (navigatorKey.currentState == null && retryCount < 20) {
@@ -1014,7 +1045,7 @@ class CallService {
       return;
     }
 
-    // الانتقال فوراً لـ CallScreen بدون انتظار /join — CallCubit.joinAndStartCall يتولى /join والدخول لـ Agora
+    // الانتقال فوراً لـ CallScreen — يتبنّى نفس الـ CallCubit النشط فور بناء الشاشة
     AppLogger.instance.log('NAV', 'Opening CallScreen callId=$id');
     debugPrint('🚀 [NAV] الانتقال الفوري لـ CallScreen للطالب "$studentName"...');
     navigatorKey.currentState?.pushNamed(
