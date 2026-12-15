@@ -1,10 +1,12 @@
+import AVFAudio
+import CallKit
 import Flutter
 import PushKit
 import UIKit
 import flutter_callkit_incoming
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate {
+@objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate, CallkitIncomingAppDelegate {
   private var voipRegistry: PKPushRegistry?
   private let nativeLogsKey = "wartil_native_voip_logs"
 
@@ -128,7 +130,7 @@ import flutter_callkit_incoming
     data.supportsVideo = false
     data.handleType = "generic"
     data.audioSessionMode = "videoChat"
-    data.audioSessionActive = false
+    data.audioSessionActive = true
     data.extra = extra as NSDictionary
 
     guard let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance else {
@@ -149,5 +151,41 @@ import flutter_callkit_incoming
         completion()
       }
     }
+  }
+
+  // MARK: - CallkitIncomingAppDelegate
+
+  func onAccept(_ call: Call, _ action: CXAnswerCallAction) {
+    appendNativeLog("CallKit onAccept uuid=\(call.uuid.uuidString)")
+  }
+
+  func onDecline(_ call: Call, _ action: CXEndCallAction) {
+    appendNativeLog("CallKit onDecline uuid=\(call.uuid.uuidString)")
+  }
+
+  func onEnd(_ call: Call, _ action: CXEndCallAction) {
+    appendNativeLog("CallKit onEnd uuid=\(call.uuid.uuidString)")
+  }
+
+  func onTimeOut(_ call: Call) {
+    appendNativeLog("CallKit onTimeOut uuid=\(call.uuid.uuidString)")
+  }
+
+  func didActivateAudioSession(_ audioSession: AVAudioSession) {
+    appendNativeLog("CallKit didActivateAudioSession category=\(audioSession.category.rawValue) mode=\(audioSession.mode.rawValue)")
+    do {
+      try audioSession.setCategory(.playAndRecord, mode: .videoChat, options: [.allowBluetooth, .defaultToSpeaker])
+      try audioSession.setActive(true)
+    } catch {
+      appendNativeLog("AudioSession config error: \(error.localizedDescription)")
+    }
+  }
+
+  func didDeactivateAudioSession(_ audioSession: AVAudioSession) {
+    appendNativeLog("CallKit didDeactivateAudioSession")
+  }
+
+  func providerDidReset() {
+    appendNativeLog("CallKit providerDidReset")
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../../../core/agora/agora_service.dart';
 import '../../../../core/call/call_service.dart';
+import '../../../../core/logging/app_logger.dart';
 import 'package:waratel_app/features/bookings/domain/repos/i_bookings_repo.dart';
 import '../../data/repos/calls_repo.dart';
 import 'call_state.dart';
@@ -76,26 +77,41 @@ class CallCubit extends Cubit<CallState> {
     remoteUid = null;
   }
 
+  /// التحقق من صلاحية الميكروفون بدون تعليق المكالمة في الخلفية بسبب طلب الكاميرا
+  Future<bool> _ensureMicrophonePermission() async {
+    try {
+      var micStatus = await Permission.microphone.status;
+      AppLogger.instance.log('CALL_CUBIT', 'micStatus=$micStatus');
+      if (micStatus.isGranted) return true;
+
+      micStatus = await Permission.microphone.request().timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => PermissionStatus.denied,
+      );
+      AppLogger.instance.log('CALL_CUBIT', 'micRequest=$micStatus');
+      return micStatus.isGranted;
+    } catch (e) {
+      AppLogger.instance.log('CALL_CUBIT', 'micPermission error: $e');
+      return false;
+    }
+  }
+
   Future<void> joinAndStartCall(int callId, {int? studentId}) async {
     this.callId = callId;
     this.studentId = studentId;
     CallService.activeCallId = callId;
     _resetSessionFlags();
+    AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall callId=$callId');
 
     // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء الصلاحيات أو /join
     _setupAgoraHandlers();
     _setupPusherListener();
 
-    Map<Permission, PermissionStatus> statuses = await [
-      Permission.camera,
-      Permission.microphone,
-    ].request();
-
-    if (statuses[Permission.camera] != PermissionStatus.granted ||
-        statuses[Permission.microphone] != PermissionStatus.granted) {
+    final hasMic = await _ensureMicrophonePermission();
+    if (!hasMic) {
       _cleanupAfterFailedJoin();
       if (!isClosed) {
-        emit(CallError('يرجى منح صلاحيات الكاميرا والميكروفون للمتابعة'));
+        emit(CallError('يرجى منح صلاحية الميكروفون للمتابعة'));
       }
       return;
     }
@@ -164,27 +180,22 @@ class CallCubit extends Cubit<CallState> {
     isBookingCall = isBooking;
     CallService.activeCallId = callId;
     _resetSessionFlags();
+    AppLogger.instance.log(
+      'CALL_CUBIT',
+      'startWithToken callId=$callId ch=$channelName uid=$uid',
+    );
 
     // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء طلب الصلاحيات
     _setupAgoraHandlers();
     _setupPusherListener();
 
-    // طلب صلاحيات الكاميرا والمايك — لكن مرة واحدة فقط
-    try {
-      final statuses = await [
-        Permission.camera,
-        Permission.microphone,
-      ].request();
-
-      if (statuses[Permission.microphone] != PermissionStatus.granted) {
-        _cleanupAfterFailedJoin();
-        if (!isClosed) {
-          emit(CallError('يرجى منح صلاحية الميكروفون للمتابعة'));
-        }
-        return;
+    final hasMic = await _ensureMicrophonePermission();
+    if (!hasMic) {
+      _cleanupAfterFailedJoin();
+      if (!isClosed) {
+        emit(CallError('يرجى منح صلاحية الميكروفون للمتابعة'));
       }
-    } catch (e) {
-      debugPrint('⚠️ [CALL_CUBIT] Permission request error: $e');
+      return;
     }
 
     // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
@@ -409,6 +420,16 @@ class CallCubit extends Cubit<CallState> {
   }
 
   Future<void> toggleCam() async {
+    if (!isCamOn) {
+      var camStatus = await Permission.camera.status;
+      if (!camStatus.isGranted) {
+        camStatus = await Permission.camera.request();
+        if (!camStatus.isGranted) {
+          AppLogger.instance.log('CALL_CUBIT', 'camera permission denied');
+          return;
+        }
+      }
+    }
     isCamOn = !isCamOn;
     await _agoraService.enableLocalVideo(isCamOn);
     emitToggles();

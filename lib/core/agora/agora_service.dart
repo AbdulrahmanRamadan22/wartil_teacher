@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/core/networking/api_constants.dart';
@@ -47,12 +48,22 @@ class AgoraService {
 
       debugPrint('🔵 [AGORA] تم تهيئة المحرك بنجاح');
 
+      if (Platform.isIOS) {
+        // السماح لـ CallKit بإدارة تفعيل/إيقاف AVAudioSession دون أن يقوم Agora بإغلاقه
+        await _engine!.setAudioSessionOperationRestriction(
+          AudioSessionOperationRestriction
+              .audioSessionOperationRestrictionDeactivateSession,
+        );
+        await _engine!.setParameters('{"che.audio.keep.audiosession":true}');
+      }
+
       // ضبط الدور كمذيع ليتمكن من الإرسال
       await _engine!.setClientRole(role: ClientRoleType.clientRoleBroadcaster);
 
       // تفعيل الصوت والفيديو
       await _engine!.enableAudio();
       await _engine!.enableVideo();
+      AppLogger.instance.log('AGORA', 'Engine initialized (iOS=${Platform.isIOS})');
 
       // ضبط إعدادات الفيديو لتحسين الأداء وتقليل التقطيع (Stuttering/Distortion)
       await _engine!.setVideoEncoderConfiguration(
@@ -134,7 +145,18 @@ class AgoraService {
     required int uid,
   }) async {
     await initialize();
-    if (_engine == null) return;
+    if (_engine == null) {
+      AppLogger.instance.log('AGORA_ERR', 'joinChannel aborted: _engine is null');
+      return;
+    }
+    AppLogger.instance.log('AGORA', 'joinChannel ch=$channelName uid=$uid');
+    try {
+      await _engine!.enableAudio();
+      await _engine!.enableLocalAudio(true);
+      await _engine!.muteLocalAudioStream(false);
+    } catch (e) {
+      AppLogger.instance.log('AGORA_ERR', 'enableAudio warning: $e');
+    }
     // آمن لو متكرر، ويعوّض disableVideo() اللي بتتنفذ في joinAudioChannel (المقرأة)
     try {
       await _engine!.enableVideo();
@@ -164,6 +186,10 @@ class AgoraService {
   }) async {
     await initialize();
     if (_engine == null) return;
+    AppLogger.instance.log('AGORA', 'joinAudioChannel ch=$channelName uid=$uid');
+    await _engine!.enableAudio();
+    await _engine!.enableLocalAudio(true);
+    await _engine!.muteLocalAudioStream(false);
     await _engine!.disableVideo();
     await _engine!.joinChannel(
       token: token,
@@ -183,6 +209,7 @@ class AgoraService {
   Future<void> leaveChannel() async {
     if (_isInitialized && _engine != null) {
       try {
+        AppLogger.instance.log('AGORA', 'leaveChannel');
         await _engine!.leaveChannel();
       } catch (e) {
         debugPrint('⚠️ [AGORA] leaveChannel error: $e');

@@ -735,8 +735,7 @@ class CallService {
         maximumCallGroups: 1,
         maximumCallsPerCallGroup: 1,
         audioSessionMode: 'videoChat',
-        audioSessionActive:
-            false, // لا تفعل جلسة الصوت أثناء الرنين لتفادي رفض CoreAudio في المحاكي
+        audioSessionActive: true,
         audioSessionPreferredSampleRate: 44100.0,
         audioSessionPreferredIOBufferDuration: 0.005,
         supportsDTMF: true,
@@ -870,6 +869,11 @@ class CallService {
             return;
           }
 
+          if (callId.isEmpty) {
+            AppLogger.instance.log(
+                'CALLKIT', 'Decline skipped: empty callId uuid=${callKitParams.id}');
+            return;
+          }
           AppLogger.instance.log('CALLKIT', 'Decline callId=$callId');
           debugPrint('❌ [CALLKIT] المعلم ضغط رفض: $callId');
           _dismissInAppDialog();
