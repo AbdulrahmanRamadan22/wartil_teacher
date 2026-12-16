@@ -235,6 +235,7 @@ class AgoraService {
       if (enable) {
         await _engine!.enableVideo();
         await _engine!.enableLocalVideo(true);
+        await _engine!.muteLocalVideoStream(false);
         await _engine!.startPreview();
         await _engine!.updateChannelMediaOptions(
           const ChannelMediaOptions(publishCameraTrack: true),
@@ -242,6 +243,7 @@ class AgoraService {
         AppLogger.instance.log('AGORA', 'Local video enabled + startPreview');
       } else {
         await _engine!.stopPreview();
+        await _engine!.muteLocalVideoStream(true);
         await _engine!.enableLocalVideo(false);
         await _engine!.updateChannelMediaOptions(
           const ChannelMediaOptions(publishCameraTrack: false),
