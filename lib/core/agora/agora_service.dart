@@ -16,6 +16,7 @@ class AgoraService {
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
   bool _isInitializing = false;
+  bool _isInChannel = false;
 
   // Callbacks
   void Function(int uid)? onUserJoined;
@@ -150,6 +151,7 @@ class AgoraService {
       return;
     }
     AppLogger.instance.log('AGORA', 'joinChannel ch=$channelName uid=$uid');
+    _isInChannel = true;
     try {
       await _engine!.enableAudio();
       await _engine!.enableLocalAudio(true);
@@ -187,6 +189,7 @@ class AgoraService {
     await initialize();
     if (_engine == null) return;
     AppLogger.instance.log('AGORA', 'joinAudioChannel ch=$channelName uid=$uid');
+    _isInChannel = true;
     await _engine!.enableAudio();
     await _engine!.enableLocalAudio(true);
     await _engine!.muteLocalAudioStream(false);
@@ -207,7 +210,8 @@ class AgoraService {
 
   /// مغادرة القناة
   Future<void> leaveChannel() async {
-    if (_isInitialized && _engine != null) {
+    if (_isInitialized && _engine != null && _isInChannel) {
+      _isInChannel = false;
       try {
         AppLogger.instance.log('AGORA', 'leaveChannel');
         await _engine!.leaveChannel();

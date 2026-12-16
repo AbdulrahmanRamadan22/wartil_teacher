@@ -730,6 +730,14 @@ class CallService {
     final String uuid =
         serverCallUuid.isNotEmpty ? serverCallUuid : callUuid(callId);
     _uuidToCallId[uuid] = callId; // ربط UUID → call_id الحقيقي (لحدث Timeout)
+
+    // على iOS، PushKit (في AppDelegate) يعرض CallKit دائماً لكل مكالمة واردة.
+    // إذا كان الديالوج الداخلي معروضاً بالفعل في المقدمة، نتجنب عرض CallKit مرتين لنفس الـ UUID.
+    if (Platform.isIOS && _inAppDialogContext != null) {
+      AppLogger.instance.log(
+          'CALLKIT', 'Skipping duplicate Dart showCallkitIncoming on iOS foreground callId=$callId');
+      return;
+    }
     final params = CallKitParams(
       id: uuid,
       nameCaller: studentName,
