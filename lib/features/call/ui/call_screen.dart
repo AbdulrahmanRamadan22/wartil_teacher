@@ -335,6 +335,7 @@ class _CallScreenState extends State<CallScreen> {
       top: 100.h,
       right: 20.w,
       child: RepaintBoundary(
+        key: ValueKey('local_video_${cubit.isCamOn}'),
         child: Container(
           width: 120.w,
           height: 180.h,

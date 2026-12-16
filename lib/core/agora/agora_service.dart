@@ -233,17 +233,23 @@ class AgoraService {
     if (_engine == null) return;
     try {
       if (enable) {
+        await _engine!.enableVideo();
         await _engine!.enableLocalVideo(true);
+        await _engine!.startPreview();
         await _engine!.updateChannelMediaOptions(
           const ChannelMediaOptions(publishCameraTrack: true),
         );
+        AppLogger.instance.log('AGORA', 'Local video enabled + startPreview');
       } else {
+        await _engine!.stopPreview();
         await _engine!.enableLocalVideo(false);
         await _engine!.updateChannelMediaOptions(
           const ChannelMediaOptions(publishCameraTrack: false),
         );
+        AppLogger.instance.log('AGORA', 'Local video disabled + stopPreview');
       }
     } catch (e) {
+      AppLogger.instance.log('AGORA_ERR', 'enableLocalVideo($enable) error: $e');
       debugPrint('⚠️ [AGORA] enableLocalVideo error: $e');
     }
   }
