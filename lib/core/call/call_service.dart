@@ -443,8 +443,15 @@ class CallService {
 
   // ───────────────── 3. إظهار شاشة الرنين ────────────────
   static int? activeCallId;
+  static CallCubit? activeCallCubit;
   static CallCubit? _pendingCallCubit;
   static int? _pendingCallCubitId;
+
+  static void markLocallyDismissed(String callId) {
+    if (callId.isNotEmpty) {
+      _locallyDismissedCallIds.add(callId);
+    }
+  }
 
   /// يأخذ CallCubit الذي بدأ الاتصال مسبقاً في الخلفية عند قبول CallKit
   static CallCubit? takePendingCallCubit(int callId) {
@@ -895,6 +902,38 @@ class CallService {
           _uuidToCallId.remove(callKitParams.id);
           break;
 
+        // 📴 المعلم أنهى المكالمة من شاشة CallKit (في الخلفية أو شاشة القفل)
+        case CallEventActionCallEnded(:final callKitParams):
+          String callId = _resolveCallId(
+            extraCallId: callKitParams.extra?['call_id'],
+            uuid: callKitParams.id,
+          );
+          if (callId.isEmpty && activeCallId != null) {
+            callId = activeCallId.toString();
+          }
+
+          if (callId.isNotEmpty && _locallyDismissedCallIds.remove(callId)) {
+            debugPrint(
+                '⚠️ [CALLKIT] تجاهل Ended: ناتج عن إنهاء محلي للمكالمة $callId');
+            _uuidToCallId.remove(callKitParams.id);
+            break;
+          }
+
+          AppLogger.instance.log('CALLKIT', 'Ended from CallKit callId=$callId');
+          debugPrint('📴 [CALLKIT] المعلم أنهى المكالمة من CallKit: $callId');
+          _dismissInAppDialog();
+
+          if (activeCallCubit != null &&
+              (callId.isEmpty ||
+                  activeCallCubit!.callId?.toString() == callId)) {
+            await activeCallCubit!.endCall(notifyExternalEnd: true);
+          } else if (callId.isNotEmpty) {
+            await getIt<AgoraService>().leaveChannel();
+            await _endCallOnServer(api, callId, source: 'callkit_ended');
+          }
+          _uuidToCallId.remove(callKitParams.id);
+          break;
+
         // ⏱️ انتهى وقت الرنين (30 ثانية) بدون رد
         // الـ id هنا هو UUID بتاع CallKit، مش رقم المكالمة — نحوّله من الخريطة.
         case CallEventActionCallTimeout(:final id):
@@ -1034,9 +1073,8 @@ class CallService {
 
     // انتظر حتى يصبح الـ Navigator جاهزاً
     int retryCount = 0;
-    while (navigatorKey.currentState == null && retryCount < 20) {
-      debugPrint('⏳ [NAV] Navigator غير جاهز، محاولة ${retryCount + 1}/20...');
-      await Future.delayed(const Duration(milliseconds: 500));
+    while (navigatorKey.currentState == null && retryCount < 50) {
+      await Future.delayed(const Duration(milliseconds: 100));
       retryCount++;
     }
 

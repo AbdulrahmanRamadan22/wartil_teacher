@@ -45,3 +45,5 @@ class CallRemoteVideoUpdated extends CallState {
   final bool isEnabled;
   CallRemoteVideoUpdated(this.uid, this.isEnabled);
 }
+
+class CallEndedExternally extends CallState {}

@@ -132,6 +132,14 @@ class _CallScreenState extends State<CallScreen> {
               } else {
                 _showReportDialog(context, pendingCubit);
               }
+            } else if ((s is CallEndedExternally || pendingCubit.isEnded) &&
+                !_hasEndedOrLeft) {
+              if (pendingCubit.studentEverJoined) {
+                _showReportDialog(context, pendingCubit);
+              } else {
+                _hasEndedOrLeft = true;
+                Navigator.of(context).pop();
+              }
             }
           });
           return pendingCubit;
@@ -224,6 +232,15 @@ class _CallScreenState extends State<CallScreen> {
               ),
             );
             _showReportDialog(context, cubit);
+          } else if (state is CallEndedExternally) {
+            if (_hasEndedOrLeft || !mounted) return;
+            final cubit = context.read<CallCubit>();
+            if (cubit.studentEverJoined) {
+              _showReportDialog(context, cubit);
+            } else {
+              _hasEndedOrLeft = true;
+              Navigator.of(context).pop();
+            }
           }
         },
         builder: (context, state) {

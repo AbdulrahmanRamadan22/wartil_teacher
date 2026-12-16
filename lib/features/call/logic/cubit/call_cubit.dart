@@ -49,6 +49,7 @@ class CallCubit extends Cubit<CallState> {
 
   bool _isEnding = false;
   bool _endCallRequested = false;
+  bool get isEnded => _isEnding || _endCallRequested;
   bool _hasLeftChannel = false;
   bool _isCheckingStatus = false;
   int? _pollCallId;
@@ -100,8 +101,12 @@ class CallCubit extends Cubit<CallState> {
     this.callId = callId;
     this.studentId = studentId;
     CallService.activeCallId = callId;
+    CallService.activeCallCubit = this;
     _resetSessionFlags();
     AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall callId=$callId');
+
+    // تهيئة Agora بالتوازي مع فحص الصلاحيات و/join لتقليل زمن دخول المكالمة على iOS
+    unawaited(_agoraService.initialize());
 
     // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء الصلاحيات أو /join
     _setupAgoraHandlers();
@@ -179,6 +184,7 @@ class CallCubit extends Cubit<CallState> {
     this.studentId = studentId;
     isBookingCall = isBooking;
     CallService.activeCallId = callId;
+    CallService.activeCallCubit = this;
     _resetSessionFlags();
     AppLogger.instance.log(
       'CALL_CUBIT',
@@ -482,7 +488,7 @@ class CallCubit extends Cubit<CallState> {
     } catch (_) {}
   }
 
-  Future<void> endCall() async {
+  Future<void> endCall({bool notifyExternalEnd = false}) async {
     // منع الاستدعاء المزدوج (ضغطتين على زر الإنهاء مثلاً)
     if (_endCallRequested) return;
     _endCallRequested = true;
@@ -490,6 +496,9 @@ class CallCubit extends Cubit<CallState> {
     _isEnding = true;
     if (CallService.activeCallId == callId) {
       CallService.activeCallId = null;
+    }
+    if (CallService.activeCallCubit == this) {
+      CallService.activeCallCubit = null;
     }
     _timer?.cancel();
     _dropGraceTimer?.cancel();
@@ -501,6 +510,7 @@ class CallCubit extends Cubit<CallState> {
     await _leaveChannelOnce();
 
     if (callId != null) {
+      CallService.markLocallyDismissed(callId.toString());
       try {
         await FlutterCallkitIncoming.endCall(
             CallService.callUuid(callId.toString()));
@@ -518,6 +528,10 @@ class CallCubit extends Cubit<CallState> {
         debugPrint('⚠️ Error ending call on server: $e');
       }
     }
+
+    if (notifyExternalEnd && !isClosed) {
+      emit(CallEndedExternally());
+    }
   }
 
   void _resetAgoraHandlers() {
@@ -531,6 +545,9 @@ class CallCubit extends Cubit<CallState> {
     _isEnding = true;
     if (CallService.activeCallId == callId) {
       CallService.activeCallId = null;
+    }
+    if (CallService.activeCallCubit == this) {
+      CallService.activeCallCubit = null;
     }
     _timer?.cancel();
     _dropGraceTimer?.cancel();
