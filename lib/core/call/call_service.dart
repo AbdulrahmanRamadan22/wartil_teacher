@@ -302,8 +302,8 @@ class CallService {
         final serverUuid =
             (data?['call_uuid'] ?? data?['uuid'] ?? '').toString().trim();
         final uuid = serverUuid.isNotEmpty ? serverUuid : callUuid(callIdStr);
-        _locallyDismissedCallIds
-            .add(callIdStr); // Decline اللي هيطلع بعدها مش من المعلم
+        markLocallyDismissed(
+            callIdStr); // Decline/Ended اللي هيطلع بعدها مش من المعلم
         await FlutterCallkitIncoming.endCall(uuid);
         _uuidToCallId.remove(uuid);
       }
@@ -447,10 +447,22 @@ class CallService {
   static CallCubit? _pendingCallCubit;
   static int? _pendingCallCubitId;
 
+  static final Map<String, DateTime> _locallyDismissedCallIds = {};
+
   static void markLocallyDismissed(String callId) {
     if (callId.isNotEmpty) {
-      _locallyDismissedCallIds.add(callId);
+      final now = DateTime.now();
+      _locallyDismissedCallIds[callId] = now;
+      _locallyDismissedCallIds
+          .removeWhere((_, t) => now.difference(t) > const Duration(seconds: 15));
     }
+  }
+
+  static bool _isLocallyDismissed(String callId) {
+    if (callId.isEmpty) return false;
+    final t = _locallyDismissedCallIds[callId];
+    if (t == null) return false;
+    return DateTime.now().difference(t) <= const Duration(seconds: 5);
   }
 
   /// يأخذ CallCubit الذي بدأ الاتصال مسبقاً في الخلفية عند قبول CallKit
@@ -519,10 +531,9 @@ class CallService {
     }
   }
 
-  /// مكالمات أنهينا رنينها محلياً (call.ended من السيرفر / زر الرفض في الديالوج / انتهاء المهلة).
-  /// لما نستدعي FlutterCallkitIncoming.endCall()/endAllCalls() الـ plugin بيطلق حدث Decline بنفسه،
+  /// مكالمات أنهينا رنينها محلياً (call.ended من السيرفر / زر الرفض أو القبول في الديالوج / انتهاء المهلة).
+  /// لما نستدعي FlutterCallkitIncoming.endCall()/endAllCalls() الـ plugin بيطلق حدث Decline أو Ended بنفسه،
   /// وده مش قرار المعلم — فلازم نتجاهله وما نبعتش /end تاني للسيرفر (كان بيعلّمها rejected للطالب).
-  static final Set<String> _locallyDismissedCallIds = {};
 
   /// مكالمات وصل لها call.ended مؤخراً. الشاشة والـ Cubit بيستخدموها لتفادي فتح مكالمة منتهية
   /// (race بين وصول call.ended وفتح CallScreen أو قبول متأخر من المعلم).
@@ -624,8 +635,8 @@ class CallService {
                       ),
                       onPressed: () async {
                         _dismissInAppDialog();
-                        _locallyDismissedCallIds
-                            .add(callId); // نبعت /end هنا بس، مش مرتين
+                        markLocallyDismissed(
+                            callId); // نبعت /end هنا بس، مش مرتين
                         await FlutterCallkitIncoming.endCall(callUuid(callId));
                         await _endCallOnServer(
                           getIt<CallApiService>(),
@@ -648,6 +659,8 @@ class CallService {
                       ),
                       onPressed: () async {
                         _dismissInAppDialog();
+                        markLocallyDismissed(
+                            callId); // تجاهل CallDecline/CallEnded الناتجين عن إخفاء CallKit
                         await FlutterCallkitIncoming.endCall(callUuid(callId));
                         try {
                           final api = getIt<CallApiService>();
@@ -861,8 +874,8 @@ class CallService {
             uuid: callKitParams.id,
           );
 
-          // Decline ناتج عن إنهاء محلي (call.ended / زر الرفض في الديالوج) — مش ضغطة من المعلم
-          if (_locallyDismissedCallIds.remove(callId)) {
+          // Decline ناتج عن إنهاء محلي (call.ended / زر الرفض أو القبول في الديالوج) — مش ضغطة من المعلم
+          if (_isLocallyDismissed(callId)) {
             debugPrint(
                 '⚠️ [CALLKIT] تجاهل Decline: ناتج عن إنهاء محلي للمكالمة $callId (مش قرار المعلم)');
             _uuidToCallId.remove(callKitParams.id);
@@ -912,7 +925,7 @@ class CallService {
             callId = activeCallId.toString();
           }
 
-          if (callId.isNotEmpty && _locallyDismissedCallIds.remove(callId)) {
+          if (_isLocallyDismissed(callId)) {
             debugPrint(
                 '⚠️ [CALLKIT] تجاهل Ended: ناتج عن إنهاء محلي للمكالمة $callId');
             _uuidToCallId.remove(callKitParams.id);
@@ -954,7 +967,7 @@ class CallService {
           debugPrint(
               '⏱️ [CALLKIT] انتهى وقت الرنين: uuid=$id → callId=$callId — السيرفر هيعلّمها missed');
           _dismissInAppDialog();
-          if (callId.isNotEmpty) _locallyDismissedCallIds.add(callId);
+          if (callId.isNotEmpty) markLocallyDismissed(callId);
           _uuidToCallId.remove(id);
           break;
 
@@ -1028,7 +1041,7 @@ class CallService {
     _dismissInAppDialog();
     // على Android نقفل شاشة رنين CallKit، أما على iOS فـ CallKit يدير جلسة الصوت وشريط المكالمة
     if (!Platform.isIOS) {
-      _locallyDismissedCallIds.add(callId);
+      markLocallyDismissed(callId);
       await FlutterCallkitIncoming.endCall(callUuid(callId));
     }
 
