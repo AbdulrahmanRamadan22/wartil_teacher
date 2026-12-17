@@ -11,6 +11,7 @@ import 'package:waratel_app/core/call/call_api_service.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
 import 'package:waratel_app/core/logging/app_logger.dart';
+import 'package:waratel_app/core/networking/api_client.dart';
 import 'package:waratel_app/features/call/logic/cubit/call_cubit.dart';
 import 'package:waratel_app/features/notifications/logic/cubit/notifications_cubit.dart';
 import 'package:waratel_app/features/bookings/logic/cubit/bookings_cubit.dart';
@@ -263,6 +264,16 @@ class CallService {
     final statusStr = (data?['status'] ?? data?['call_status'] ?? '')
         .toString()
         .toLowerCase();
+
+    // 0. حدث إنهاء الجلسة الفوري من السيرفر عند تسجيل الدخول من جهاز آخر
+    if (nameLower == 'session.terminated' ||
+        nameLower == 'force.logout' ||
+        nameLower == 'teacher.logged_out') {
+      unawaited(ApiClient.forceLogout(
+        reason: 'Pusher event "$name" — forcing single-device logout',
+      ));
+      return;
+    }
 
     // 1. أحداث انتهاء المكالمة — بأسماء دقيقة فقط (لا contains).
     //    call.ended على private-teacher.{teacherId}: {call_id, status: ended|cancelled|rejected|missed}

@@ -15,15 +15,12 @@ import 'api_constants.dart';
 class ApiClient {
   static bool _isHandlingUnauthorized = false;
 
-  static Future<void> _handleUnauthorized(String path) async {
+  static Future<void> forceLogout({required String reason}) async {
     if (_isHandlingUnauthorized) return;
     _isHandlingUnauthorized = true;
 
     try {
-      AppLogger.instance.log(
-        'AUTH',
-        '401 Unauthenticated on $path — forcing single-device logout',
-      );
+      AppLogger.instance.log('AUTH', reason);
       await SharedPreferencesService.logout();
 
       if (getIt.isRegistered<CallService>()) {
@@ -52,7 +49,7 @@ class ApiClient {
         });
       }
     } catch (e) {
-      debugPrint('⚠️ [AUTH] _handleUnauthorized error: $e');
+      debugPrint('⚠️ [AUTH] forceLogout error: $e');
     } finally {
       Future.delayed(const Duration(seconds: 3), () {
         _isHandlingUnauthorized = false;
@@ -107,7 +104,10 @@ class ApiClient {
                 (SharedPreferencesService.getToken()?.trim().isNotEmpty ??
                     false);
             if (!isAuthExempt && hasToken) {
-              unawaited(_handleUnauthorized(path));
+              unawaited(forceLogout(
+                reason:
+                    '401 Unauthenticated on $path — forcing single-device logout',
+              ));
             }
             return handler.next(err);
           }
