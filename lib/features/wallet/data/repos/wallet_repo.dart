@@ -1,50 +1,29 @@
+import '../../../../core/networking/base_repository.dart';
 import '../api/wallet_api.dart';
 import '../models/wallet_models.dart';
 
-class WalletRepo {
+class WalletRepo extends BaseRepository {
   final WalletApi _walletApi;
 
   WalletRepo(this._walletApi);
 
-  Future<WalletResponse> getWalletData() async {
-    try {
-      return await _walletApi.getWalletData();
-    } catch (e) {
-      rethrow;
-    }
-  }
+  Future<WalletResponse> getWalletData() =>
+      handleApiCall(() => _walletApi.getWalletData());
 
   Future<WithdrawRequestResponse> withdraw({
     required String amount,
     String? notes,
     String? accountNumber,
-  }) async {
-    try {
-      return await _walletApi.withdraw(
-        amount: amount,
-        notes: notes,
-        accountNumber: accountNumber,
-      );
-    } catch (e) {
-      rethrow;
-    }
-  }
+  }) =>
+      handleApiCall(() => _walletApi.withdraw(
+            amount: amount,
+            notes: notes,
+            accountNumber: accountNumber,
+          ));
 
-  Future<WithdrawalHistoryResponse> getWithdrawalRequests(
-      {int page = 1}) async {
-    try {
-      return await _walletApi.getWithdrawalRequests(page: page);
-    } catch (e) {
-      rethrow;
-    }
-  }
+  Future<WithdrawalHistoryResponse> getWithdrawalRequests({int page = 1}) =>
+      handleApiCall(() => _walletApi.getWithdrawalRequests(page: page));
 
-  Future<CancelWithdrawalResponse> cancelWithdrawalRequest(
-      int requestId) async {
-    try {
-      return await _walletApi.cancelWithdrawalRequest(requestId);
-    } catch (e) {
-      rethrow;
-    }
-  }
+  Future<CancelWithdrawalResponse> cancelWithdrawalRequest(int requestId) =>
+      handleApiCall(() => _walletApi.cancelWithdrawalRequest(requestId));
 }

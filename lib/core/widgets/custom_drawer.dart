@@ -144,14 +144,6 @@ class CustomDrawer extends StatelessWidget {
                       },
                     ),
                     _DrawerMenuItem(
-                      icon: Icons.auto_awesome_rounded,
-                      label: 'ورتل الذكي', // Manually added as it might not be in localization yet
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.pushNamed(context, Routes.aiChat);
-                      },
-                    ),
-                    _DrawerMenuItem(
                       icon: Icons.description_outlined,
                       label: 'terms'.tr(context),
                       onTap: () {

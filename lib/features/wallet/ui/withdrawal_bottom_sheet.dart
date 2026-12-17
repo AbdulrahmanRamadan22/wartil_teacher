@@ -22,6 +22,7 @@ class _WithdrawalBottomSheetState extends State<WithdrawalBottomSheet> {
   final _accountController = TextEditingController();
   final _notesController = TextEditingController();
   bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -33,6 +34,9 @@ class _WithdrawalBottomSheetState extends State<WithdrawalBottomSheet> {
 
   void _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_errorMessage != null) {
+      setState(() => _errorMessage = null);
+    }
 
     context.read<WalletCubit>().withdraw(
           amount: _amountController.text.trim(),
@@ -46,9 +50,15 @@ class _WithdrawalBottomSheetState extends State<WithdrawalBottomSheet> {
     return BlocListener<WalletCubit, WalletState>(
       listener: (context, state) {
         if (state is WithdrawLoading) {
-          setState(() => _isLoading = true);
+          setState(() {
+            _isLoading = true;
+            _errorMessage = null;
+          });
         } else if (state is WithdrawSuccess) {
-          setState(() => _isLoading = false);
+          setState(() {
+            _isLoading = false;
+            _errorMessage = null;
+          });
           Navigator.pop(context);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -73,29 +83,10 @@ class _WithdrawalBottomSheetState extends State<WithdrawalBottomSheet> {
             ),
           );
         } else if (state is WithdrawError) {
-          setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                state.message,
-                style: TextStyle(
-                  fontFamily:
-                      context.read<LocaleCubit>().state is ChangeLocaleState &&
-                              (context.read<LocaleCubit>().state
-                                          as ChangeLocaleState)
-                                      .locale
-                                      .languageCode ==
-                                  'ar'
-                          ? 'Cairo'
-                          : null,
-                ),
-              ),
-              backgroundColor: Colors.red,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10.r)),
-            ),
-          );
+          setState(() {
+            _isLoading = false;
+            _errorMessage = state.message;
+          });
         }
       },
       child: Padding(
@@ -274,7 +265,41 @@ class _WithdrawalBottomSheetState extends State<WithdrawalBottomSheet> {
                           validator: (_) => null,
                         ),
 
-                        SizedBox(height: 24.h),
+                        SizedBox(height: 16.h),
+
+                        if (_errorMessage != null && _errorMessage!.isNotEmpty)
+                          Container(
+                            width: double.infinity,
+                            margin: EdgeInsets.only(bottom: 16.h),
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 12.w, vertical: 10.h),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(12.r),
+                              border: Border.all(
+                                  color: const Color(0xFFFCA5A5)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.error_outline_rounded,
+                                    color: const Color(0xFFDC2626),
+                                    size: 20.sp),
+                                SizedBox(width: 8.w),
+                                Expanded(
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: TextStyle(
+                                      color: const Color(0xFFB91C1C),
+                                      fontSize: 12.5.sp,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          SizedBox(height: 8.h),
 
                         // ─── الأزرار ───
                         Row(

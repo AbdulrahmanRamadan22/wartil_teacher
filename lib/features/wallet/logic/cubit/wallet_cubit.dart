@@ -7,6 +7,8 @@ class WalletCubit extends Cubit<WalletState> {
 
   WalletCubit(this._walletRepo) : super(WalletInitial());
 
+  String _cleanError(Object e) => e.toString().replaceFirst('Exception: ', '');
+
   Future<void> getWalletData() async {
     emit(WalletLoading());
     try {
@@ -17,7 +19,7 @@ class WalletCubit extends Cubit<WalletState> {
         emit(WalletError(response.message));
       }
     } catch (e) {
-      emit(WalletError(e.toString()));
+      emit(WalletError(_cleanError(e)));
     }
   }
 
@@ -41,7 +43,7 @@ class WalletCubit extends Cubit<WalletState> {
         emit(WithdrawError(response.message));
       }
     } catch (e) {
-      emit(WithdrawError(e.toString()));
+      emit(WithdrawError(_cleanError(e)));
     }
   }
 
@@ -55,7 +57,7 @@ class WalletCubit extends Cubit<WalletState> {
         emit(WalletHistoryError(response.message));
       }
     } catch (e) {
-      emit(WalletHistoryError(e.toString()));
+      emit(WalletHistoryError(_cleanError(e)));
     }
   }
 
@@ -72,7 +74,7 @@ class WalletCubit extends Cubit<WalletState> {
         emit(CancelRequestError(response.message));
       }
     } catch (e) {
-      emit(CancelRequestError(e.toString()));
+      emit(CancelRequestError(_cleanError(e)));
     }
   }
 }
