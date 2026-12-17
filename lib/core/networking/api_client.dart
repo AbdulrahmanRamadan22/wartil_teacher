@@ -1,12 +1,64 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../cache/shared_preferences.dart';
+import '../call/call_service.dart';
+import '../di/dependency_injection.dart';
+import '../logging/app_logger.dart';
+import '../routing/routers.dart';
 import 'api_constants.dart';
 
 class ApiClient {
+  static bool _isHandlingUnauthorized = false;
+
+  static Future<void> _handleUnauthorized(String path) async {
+    if (_isHandlingUnauthorized) return;
+    _isHandlingUnauthorized = true;
+
+    try {
+      AppLogger.instance.log(
+        'AUTH',
+        '401 Unauthenticated on $path — forcing single-device logout',
+      );
+      await SharedPreferencesService.logout();
+
+      if (getIt.isRegistered<CallService>()) {
+        await getIt<CallService>().dispose();
+      }
+
+      final nav = navigatorKey.currentState;
+      if (nav != null) {
+        nav.pushNamedAndRemoveUntil(Routes.login, (route) => false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = navigatorKey.currentContext;
+          if (ctx != null && ctx.mounted) {
+            ScaffoldMessenger.maybeOf(ctx)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'تم تسجيل الدخول من جهاز آخر، يرجى تسجيل الدخول مرة أخرى',
+                  ),
+                  backgroundColor: Colors.red,
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 5),
+                ),
+              );
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('⚠️ [AUTH] _handleUnauthorized error: $e');
+    } finally {
+      Future.delayed(const Duration(seconds: 3), () {
+        _isHandlingUnauthorized = false;
+      });
+    }
+  }
   static Dio createDio() {
     final dio = Dio(
       BaseOptions(
@@ -45,6 +97,21 @@ class ApiClient {
           handler.next(options);
         },
         onError: (DioException err, handler) async {
+          if (err.response?.statusCode == 401) {
+            final path = err.requestOptions.path;
+            final isAuthExempt =
+                err.requestOptions.extra['no_auth'] == true ||
+                    path.contains(ApiConstants.teacherLogin) ||
+                    path.contains(ApiConstants.teacherLogout);
+            final hasToken =
+                (SharedPreferencesService.getToken()?.trim().isNotEmpty ??
+                    false);
+            if (!isAuthExempt && hasToken) {
+              unawaited(_handleUnauthorized(path));
+            }
+            return handler.next(err);
+          }
+
           // Retry once on connection errors (transient network issues)
           final isRetry = err.requestOptions.extra['_retried'] == true;
           final isConnError = err.type == DioExceptionType.connectionError ||
