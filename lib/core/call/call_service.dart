@@ -489,6 +489,8 @@ class CallService {
   static final Map<String, DateTime> _recentIncomingCalls = {};
   static DateTime? _lastIncomingCallTime;
   static BuildContext? _inAppDialogContext;
+  static bool _inAppDialogVisible = false;
+  static final Map<int, DateTime> _recentlyEndedOnServer = {};
 
   static bool _isDuplicateIncomingCall(String callId) {
     final now = DateTime.now();
@@ -517,7 +519,9 @@ class CallService {
     if ((int.tryParse(fromExtra) ?? 0) > 0) return fromExtra;
 
     if (uuid != null && uuid.isNotEmpty) {
-      final mapped = _uuidToCallId[uuid];
+      final mapped = _uuidToCallId[uuid] ??
+          _uuidToCallId[uuid.toLowerCase()] ??
+          _uuidToCallId[uuid.toUpperCase()];
       if (mapped != null && (int.tryParse(mapped) ?? 0) > 0) return mapped;
     }
     return '';
@@ -535,6 +539,15 @@ class CallService {
           '⚠️ [CALLKIT] تجاهل endCall($source): call_id غير صالح ("$callId")');
       return;
     }
+    final now = DateTime.now();
+    _recentlyEndedOnServer
+        .removeWhere((_, t) => now.difference(t) > const Duration(seconds: 30));
+    final prev = _recentlyEndedOnServer[id];
+    if (prev != null && now.difference(prev) < const Duration(seconds: 10)) {
+      debugPrint('⚠️ [CALLKIT] تجاهل endCall مكرر ($source) للمكالمة $id');
+      return;
+    }
+    _recentlyEndedOnServer[id] = now;
     try {
       await api.endCall(id);
     } catch (e) {
@@ -568,11 +581,16 @@ class CallService {
   }
 
   static void _dismissInAppDialog() {
+    _inAppDialogVisible = false;
     _inAppDialogTimer?.cancel();
     _inAppDialogTimer = null;
     if (_inAppDialogContext != null && _inAppDialogContext!.mounted) {
       try {
-        Navigator.of(_inAppDialogContext!).pop();
+        final route = ModalRoute.of(_inAppDialogContext!);
+        if (route != null && route.isActive) {
+          Navigator.of(_inAppDialogContext!, rootNavigator: true)
+              .removeRoute(route);
+        }
       } catch (_) {}
       _inAppDialogContext = null;
     }
@@ -585,15 +603,44 @@ class CallService {
     required String channelName,
     int? studentId,
   }) {
+    // لا نفتح الديالوج إلا إذا كان التطبيق في المقدمة فعلياً (resumed)
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
     final context = navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
 
+    final int callIdInt = int.tryParse(callId) ?? 0;
+    if (activeCallId != null ||
+        (_lastAcceptedCallId == callId &&
+            _lastAcceptTime != null &&
+            DateTime.now().difference(_lastAcceptTime!).inSeconds < 15) ||
+        (callIdInt > 0 && wasCallRecentlyEnded(callIdInt))) {
+      return;
+    }
+
     _dismissInAppDialog();
+    _inAppDialogVisible = true;
 
     showDialog(
       context: context,
       barrierDismissible: false,
+      useRootNavigator: true,
+      routeSettings: const RouteSettings(name: 'in_app_call_dialog'),
       builder: (dialogCtx) {
+        if (!_inAppDialogVisible ||
+            activeCallId != null ||
+            (callIdInt > 0 && wasCallRecentlyEnded(callIdInt))) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (dialogCtx.mounted) {
+              final route = ModalRoute.of(dialogCtx);
+              if (route != null && route.isActive) {
+                Navigator.of(dialogCtx, rootNavigator: true).removeRoute(route);
+              }
+            }
+          });
+          return const SizedBox.shrink();
+        }
         _inAppDialogContext = dialogCtx;
         return PopScope(
           canPop: false,

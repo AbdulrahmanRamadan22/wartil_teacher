@@ -122,7 +122,13 @@ class CallCubit extends Cubit<CallState> {
     }
 
     // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
-    if (_isEnding || isClosed) return;
+    if (_isEnding || isClosed) {
+      AppLogger.instance.log(
+        'CALL_CUBIT',
+        'aborted before /join: ending=$_isEnding closed=$isClosed',
+      );
+      return;
+    }
     if (callId > 0 && CallService.wasCallRecentlyEnded(callId)) {
       _handleRemoteUserLeft(0);
       return;
@@ -132,6 +138,10 @@ class CallCubit extends Cubit<CallState> {
 
     try {
       final response = await _callsRepo.joinCall(callId);
+      AppLogger.instance.log(
+        'CALL_CUBIT',
+        'joinCall($callId) status=${response.status} hasData=${response.data != null} ending=$_isEnding closed=$isClosed',
+      );
 
       // انتهت المكالمة أثناء طلب /join → لا ندخل Agora
       if (_isEnding || isClosed) return;
@@ -163,6 +173,7 @@ class CallCubit extends Cubit<CallState> {
         if (!isClosed) emit(CallError(response.message));
       }
     } catch (e) {
+      AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall error: $e');
       _cleanupAfterFailedJoin();
       if (!isClosed) emit(CallError(e.toString()));
     }
@@ -205,7 +216,13 @@ class CallCubit extends Cubit<CallState> {
     }
 
     // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
-    if (_isEnding || isClosed) return;
+    if (_isEnding || isClosed) {
+      AppLogger.instance.log(
+        'CALL_CUBIT',
+        'aborted before /join: ending=$_isEnding closed=$isClosed',
+      );
+      return;
+    }
     if (!isBookingCall &&
         callId > 0 &&
         CallService.wasCallRecentlyEnded(callId)) {
@@ -242,6 +259,7 @@ class CallCubit extends Cubit<CallState> {
         emitToggles();
       }
     } catch (e) {
+      AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall error: $e');
       _cleanupAfterFailedJoin();
       if (!isClosed) emit(CallError(e.toString()));
     }
@@ -542,6 +560,7 @@ class CallCubit extends Cubit<CallState> {
 
   @override
   Future<void> close() async {
+    AppLogger.instance.log('CALL_CUBIT', 'close() callId=$callId');
     _isEnding = true;
     if (CallService.activeCallId == callId) {
       CallService.activeCallId = null;

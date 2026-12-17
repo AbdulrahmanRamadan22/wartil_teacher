@@ -112,6 +112,7 @@
             android:name=".CallKeepAliveService"
             android:enabled="true"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="phoneCall" />
     </application>
     <!-- Required to query activities that can process text, see:
