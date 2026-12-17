@@ -44,6 +44,7 @@ class StartCallSuccess extends BookingsState {
   final int callId;
   final int? studentId;
   final int? slotId;
+  final DateTime? bookingEndTime;
 
   StartCallSuccess({
     required this.token,
@@ -53,6 +54,7 @@ class StartCallSuccess extends BookingsState {
     required this.callId,
     this.studentId,
     this.slotId,
+    this.bookingEndTime,
   });
 }
 

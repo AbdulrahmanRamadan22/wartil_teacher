@@ -180,12 +180,14 @@ class BookingModel {
   }
 
   bool get isWithinJoinWindow {
-    if (bookingStatus == 'ongoing') return true;
-    if (bookingStatus != 'scheduled') return false;
-
     final now = DateTime.now();
+    if (!now.isBefore(endDateTime)) return false;
+    final status = bookingStatus.toLowerCase();
+    if (status == 'cancelled') return false;
+    if (status == 'ongoing') return true;
+
     final difference = startDateTime.difference(now).inMinutes;
-    return difference <= 10 && !isExpiredMidway;
+    return difference <= 5;
   }
 }
 

@@ -34,7 +34,7 @@ class RecentCallsList extends StatelessWidget {
         }
 
         return SizedBox(
-          height: 135.h,
+          height: 155.h,
           child: ListView.separated(
             padding: EdgeInsets.symmetric(horizontal: 16.w),
             scrollDirection: Axis.horizontal,

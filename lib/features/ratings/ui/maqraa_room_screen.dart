@@ -34,6 +34,8 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
   final List<int> _remoteUsers = [];
   final Map<int, bool> _remoteVideoEnabled = {};
   final AgoraService _agoraService = getIt<AgoraService>();
+  bool _hadPositiveTimeLeft = false;
+  bool _hasTriggeredTimeoutEnd = false;
 
   AttendanceResponse? _attendanceData;
 
@@ -90,9 +92,8 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
         _remoteUsers.remove(uid);
         _remoteVideoEnabled.remove(uid);
       });
-      if (_remoteUsers.isEmpty) {
-        _showEndSessionDialog(context);
-      }
+      // لا نفتح تقرير الحضور عند خروج طالب — يظهر فقط عند إنهاء المعلم أو انتهاء وقت المقرأة
+      context.read<RatingsCubit>().loadAttendance(widget.session.id);
     };
 
     _agoraService.onRemoteVideoChanged = (uid, enabled) {
@@ -113,9 +114,20 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
     final now = DateTime.now();
     final difference = widget.session.endTime.difference(now);
     if (!mounted) return;
-    setState(() {
-      _timeLeft = difference.isNegative ? Duration.zero : difference;
-    });
+    if (difference > Duration.zero) {
+      _hadPositiveTimeLeft = true;
+      setState(() {
+        _timeLeft = difference;
+      });
+    } else {
+      setState(() {
+        _timeLeft = Duration.zero;
+      });
+      if (_hadPositiveTimeLeft && !_hasTriggeredTimeoutEnd) {
+        _hasTriggeredTimeoutEnd = true;
+        _showEndSessionDialog(context);
+      }
+    }
   }
 
   @override
@@ -168,47 +180,17 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
               ],
             ),
           ),
-          child: Stack(
-            children: [
-              // Grid of Teacher + Connected Students
-              Positioned.fill(
-                child: GridView.builder(
-                  padding: EdgeInsets.only(
-                      top: 108.h, left: 14.w, right: 14.w, bottom: 112.h),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    childAspectRatio: 0.78,
-                    crossAxisSpacing: 12.w,
-                    mainAxisSpacing: 12.h,
-                  ),
-                  itemCount: _remoteUsers.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return _buildLocalUserTile(context);
-                    }
-                    final remoteUid = _remoteUsers[index - 1];
-                    return _buildRemoteUserTile(context, remoteUid);
-                  },
-                ),
-              ),
-
-              // Top Glass Header
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  padding: EdgeInsets.only(
-                      top: 44.h, bottom: 14.h, left: 14.w, right: 14.w),
+          child: SafeArea(
+            child: Column(
+              children: [
+                // Top Header (لا يتداخل مع الكاردات نهائياً)
+                Container(
+                  padding: EdgeInsets.fromLTRB(14.w, 10.h, 14.w, 14.h),
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.85),
-                        Colors.black.withValues(alpha: 0.45),
-                        Colors.transparent,
-                      ],
+                    color: Colors.black.withValues(alpha: 0.22),
+                    border: Border(
+                      bottom: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.06)),
                     ),
                   ),
                   child: Row(
@@ -220,15 +202,17 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                       SizedBox(width: 10.w),
                       Expanded(
                         child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               widget.session.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 15.5.sp,
+                                fontSize: 16.sp,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.white,
+                                letterSpacing: 0.2,
                               ),
                               textAlign: TextAlign.center,
                             ),
@@ -239,13 +223,13 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                                 if (widget.agoraData.isRecording) ...[
                                   Container(
                                     padding: EdgeInsets.symmetric(
-                                        horizontal: 7.w, vertical: 2.h),
+                                        horizontal: 8.w, vertical: 3.h),
                                     decoration: BoxDecoration(
-                                      color: Colors.red.withValues(alpha: 0.2),
-                                      borderRadius: BorderRadius.circular(12.r),
+                                      color: Colors.red.withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(20.r),
                                       border: Border.all(
                                           color: Colors.red
-                                              .withValues(alpha: 0.6)),
+                                              .withValues(alpha: 0.55)),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -274,20 +258,36 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                                 ],
                                 Container(
                                   padding: EdgeInsets.symmetric(
-                                      horizontal: 10.w, vertical: 2.h),
+                                      horizontal: 10.w, vertical: 3.h),
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12.r),
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(20.r),
+                                    border: Border.all(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.08)),
                                   ),
-                                  child: Text(
-                                    _formatDuration(_timeLeft),
-                                    style: TextStyle(
-                                      fontSize: 12.sp,
-                                      color: _timeLeft.inMinutes < 5
-                                          ? Colors.red.shade300
-                                          : Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.timer_outlined,
+                                        size: 13.sp,
+                                        color: _timeLeft.inMinutes < 5
+                                            ? Colors.red.shade300
+                                            : Colors.tealAccent.shade100,
+                                      ),
+                                      SizedBox(width: 4.w),
+                                      Text(
+                                        _formatDuration(_timeLeft),
+                                        style: TextStyle(
+                                          fontSize: 12.sp,
+                                          color: _timeLeft.inMinutes < 5
+                                              ? Colors.red.shade300
+                                              : Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -302,7 +302,7 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                           borderRadius: BorderRadius.circular(14.r),
                           child: Container(
                             padding: EdgeInsets.symmetric(
-                                horizontal: 10.w, vertical: 8.h),
+                                horizontal: 11.w, vertical: 8.h),
                             decoration: BoxDecoration(
                               color: ColorsManager.primaryColor
                                   .withValues(alpha: 0.28),
@@ -316,7 +316,7 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.people_alt_rounded,
-                                    color: Colors.white, size: 18.sp),
+                                    color: Colors.white, size: 17.sp),
                                 SizedBox(width: 5.w),
                                 Text(
                                   '${_remoteUsers.length}',
@@ -334,85 +334,109 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                     ],
                   ),
                 ),
-              ),
 
-              // Bottom Floating Controls Dock
-              Positioned(
-                bottom: 24.h,
-                left: 16.w,
-                right: 16.w,
-                child: Container(
-                  padding:
-                      EdgeInsets.symmetric(vertical: 12.h, horizontal: 10.w),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E293B).withValues(alpha: 0.92),
-                    borderRadius: BorderRadius.circular(28.r),
-                    border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.12)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _buildControlBtn(
-                        icon: _isMuted ? Icons.mic_off : Icons.mic,
-                        color: Colors.white,
-                        bgColor: _isMuted
-                            ? Colors.red
-                            : Colors.white.withValues(alpha: 0.14),
-                        onTap: () {
-                          setState(() => _isMuted = !_isMuted);
-                          context.read<RatingsCubit>().toggleMic(_isMuted);
-                        },
-                      ),
-                      _buildControlBtn(
-                        icon: Icons.menu_book_rounded,
-                        color: Colors.white,
-                        bgColor: Colors.white.withValues(alpha: 0.14),
-                        onTap: () {
-                          Navigator.pushNamed(context, Routes.quran);
-                        },
-                      ),
-                      _buildControlBtn(
-                        icon:
-                            _isSpeakerOn ? Icons.volume_up : Icons.volume_off,
-                        color: Colors.white,
-                        bgColor: _isSpeakerOn
-                            ? ColorsManager.primaryColor
-                            : Colors.white.withValues(alpha: 0.14),
-                        onTap: () {
-                          setState(() => _isSpeakerOn = !_isSpeakerOn);
-                          _setSpeakerSafe(_isSpeakerOn);
-                        },
-                      ),
-                      _buildControlBtn(
-                        icon: Icons.call_end_rounded,
-                        color: Colors.white,
-                        bgColor: Colors.red,
-                        size: 26.sp,
-                        onTap: () {
-                          _showEndSessionDialog(context);
-                        },
-                      ),
-                      _buildControlBtn(
-                        icon: Icons.exit_to_app_rounded,
-                        color: Colors.white,
-                        bgColor: Colors.white.withValues(alpha: 0.14),
-                        onTap: () {
-                          _showExitConfirmation(context);
-                        },
-                      ),
-                    ],
+                // Grid of Teacher + Connected Students (أسفل الهيدر بمسافة مريحة)
+                Expanded(
+                  child: GridView.builder(
+                    padding: EdgeInsets.fromLTRB(16.w, 22.h, 16.w, 18.h),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      childAspectRatio: 0.80,
+                      crossAxisSpacing: 14.w,
+                      mainAxisSpacing: 14.h,
+                    ),
+                    itemCount: _remoteUsers.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return _buildLocalUserTile(context);
+                      }
+                      final remoteUid = _remoteUsers[index - 1];
+                      return _buildRemoteUserTile(context, remoteUid);
+                    },
                   ),
                 ),
-              ),
-            ],
+
+                // Bottom Floating Controls Dock
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 16.h),
+                  child: Container(
+                    padding:
+                        EdgeInsets.symmetric(vertical: 12.h, horizontal: 8.w),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B).withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(26.r),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.12)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          blurRadius: 20,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _buildControlBtn(
+                          icon: _isMuted ? Icons.mic_off : Icons.mic,
+                          label: _isMuted ? 'مكتوم' : 'المايك',
+                          color: Colors.white,
+                          bgColor: _isMuted
+                              ? Colors.red
+                              : Colors.white.withValues(alpha: 0.14),
+                          onTap: () {
+                            setState(() => _isMuted = !_isMuted);
+                            context.read<RatingsCubit>().toggleMic(_isMuted);
+                          },
+                        ),
+                        _buildControlBtn(
+                          icon: Icons.menu_book_rounded,
+                          label: 'المصحف',
+                          color: Colors.white,
+                          bgColor: Colors.white.withValues(alpha: 0.14),
+                          onTap: () {
+                            Navigator.pushNamed(context, Routes.quran);
+                          },
+                        ),
+                        _buildControlBtn(
+                          icon:
+                              _isSpeakerOn ? Icons.volume_up : Icons.volume_off,
+                          label: 'السماعة',
+                          color: Colors.white,
+                          bgColor: _isSpeakerOn
+                              ? ColorsManager.primaryColor
+                              : Colors.white.withValues(alpha: 0.14),
+                          onTap: () {
+                            setState(() => _isSpeakerOn = !_isSpeakerOn);
+                            _setSpeakerSafe(_isSpeakerOn);
+                          },
+                        ),
+                        _buildControlBtn(
+                          icon: Icons.call_end_rounded,
+                          label: 'إنهاء',
+                          color: Colors.white,
+                          bgColor: Colors.red,
+                          size: 24.sp,
+                          onTap: () {
+                            _showEndSessionDialog(context);
+                          },
+                        ),
+                        _buildControlBtn(
+                          icon: Icons.exit_to_app_rounded,
+                          label: 'خروج',
+                          color: Colors.white,
+                          bgColor: Colors.white.withValues(alpha: 0.14),
+                          onTap: () {
+                            _showExitConfirmation(context);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -462,7 +486,6 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
             child: Column(
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
                       icon: const Icon(Icons.refresh_rounded,
@@ -471,12 +494,17 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                           .read<RatingsCubit>()
                           .loadAttendance(widget.session.id),
                     ),
-                    Text(
-                      'attendance_list'.tr(context),
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 17.sp,
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        'attendance_list'.tr(context),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17.sp,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     SizedBox(width: 40.w),
@@ -541,7 +569,6 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                     return Container(
                       margin: EdgeInsets.only(bottom: 10.h),
                       decoration: BoxDecoration(
-                        color: Colors.white,
                         borderRadius: BorderRadius.circular(14.r),
                         border: Border.all(
                           color: isOnline
@@ -556,7 +583,11 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                           ),
                         ],
                       ),
-                      child: ListTile(
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14.r),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
                         onTap: info != null
                             ? () => _showStudentInfoSheet(context, student)
                             : null,
@@ -653,6 +684,7 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                                 color: isOnline ? Colors.green : Colors.grey,
                                 size: 19.sp,
                               ),
+                        ),
                       ),
                     );
                   }),
@@ -660,12 +692,15 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                     return Container(
                       margin: EdgeInsets.only(bottom: 10.h),
                       decoration: BoxDecoration(
-                        color: Colors.white,
                         borderRadius: BorderRadius.circular(14.r),
                         border: Border.all(
                             color: Colors.green.withValues(alpha: 0.35)),
                       ),
-                      child: ListTile(
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14.r),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: Colors.green.withValues(alpha: 0.12),
                           child: const Icon(Icons.person, color: Colors.green),
@@ -681,6 +716,7 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                         ),
                         trailing: Icon(Icons.check_circle_rounded,
                             color: Colors.green, size: 19.sp),
+                        ),
                       ),
                     );
                   }),
@@ -958,14 +994,15 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
 
   Widget _badge(String text, {bool isOnline = false}) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.62),
-        borderRadius: BorderRadius.circular(10.r),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (isOnline) ...[
             Container(
@@ -985,7 +1022,7 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 11.5.sp,
+                fontSize: 11.sp,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1001,15 +1038,22 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+          colors: [Color(0xFF1A2942), Color(0xFF0F172A)],
         ),
-        borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(color: ColorsManager.primaryColor, width: 2),
+        borderRadius: BorderRadius.circular(20.r),
+        border: Border.all(color: ColorsManager.primaryColor, width: 1.8),
+        boxShadow: [
+          BoxShadow(
+            color: ColorsManager.primaryColor.withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Stack(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(16.r),
+            borderRadius: BorderRadius.circular(18.r),
             child: !_isCameraOff
                 ? AgoraVideoView(
                     controller: VideoViewController(
@@ -1018,32 +1062,37 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
                     ),
                   )
                 : Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircleAvatar(
-                          radius: 30.r,
-                          backgroundColor:
-                              ColorsManager.primaryColor.withValues(alpha: 0.25),
-                          child: Text(
-                            'you'.tr(context),
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    child: Container(
+                      padding: EdgeInsets.all(3.w),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: ColorsManager.primaryColor
+                              .withValues(alpha: 0.6),
+                          width: 2,
+                        ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 30.r,
+                        backgroundColor:
+                            ColorsManager.primaryColor.withValues(alpha: 0.25),
+                        child: Text(
+                          'you'.tr(context),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
           ),
           Positioned(
             bottom: 10.h,
-            left: 10.w,
-            right: 10.w,
-            child: Align(
-              alignment: Alignment.centerLeft,
+            left: 8.w,
+            right: 8.w,
+            child: Center(
               child: _badge('you_teacher'.tr(context), isOnline: true),
             ),
           ),
@@ -1054,10 +1103,10 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
               child: Container(
                 padding: EdgeInsets.all(6.w),
                 decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.85),
+                  color: Colors.red.withValues(alpha: 0.88),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.mic_off, color: Colors.white, size: 15.sp),
+                child: Icon(Icons.mic_off, color: Colors.white, size: 14.sp),
               ),
             ),
         ],
@@ -1084,49 +1133,68 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
             end: Alignment.bottomRight,
             colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
           ),
-          borderRadius: BorderRadius.circular(18.r),
+          borderRadius: BorderRadius.circular(20.r),
           border: Border.all(
             color: Colors.white.withValues(alpha: 0.12),
             width: 1.2,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.25),
+              blurRadius: 12,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Stack(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(17.r),
+              borderRadius: BorderRadius.circular(19.r),
               child: hasVideo
                   ? AgoraVideoView(
                       controller: VideoViewController.remote(
                         rtcEngine: _agoraService.engine,
                         canvas: VideoCanvas(uid: uid),
-                        connection:
-                            RtcConnection(channelId: widget.agoraData.channelName),
+                        connection: RtcConnection(
+                            channelId: widget.agoraData.channelName),
                       ),
                     )
                   : Center(
                       child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10.w),
+                        padding: EdgeInsets.only(
+                            left: 10.w, right: 10.w, bottom: 26.h),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            CircleAvatar(
-                              radius: 32.r,
-                              backgroundColor: ColorsManager.primaryColor
-                                  .withValues(alpha: 0.22),
-                              backgroundImage:
-                                  photo != null ? NetworkImage(photo) : null,
-                              child: photo == null
-                                  ? Text(
-                                      studentName.isNotEmpty
-                                          ? studentName.characters.first
-                                          : 'ط',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 22.sp,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  : null,
+                            Container(
+                              padding: EdgeInsets.all(3.w),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.tealAccent
+                                      .withValues(alpha: 0.45),
+                                  width: 1.8,
+                                ),
+                              ),
+                              child: CircleAvatar(
+                                radius: 32.r,
+                                backgroundColor: ColorsManager.primaryColor
+                                    .withValues(alpha: 0.22),
+                                backgroundImage:
+                                    photo != null ? NetworkImage(photo) : null,
+                                child: photo == null
+                                    ? Text(
+                                        studentName.isNotEmpty
+                                            ? studentName.characters.first
+                                            : 'ط',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 22.sp,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      )
+                                    : null,
+                              ),
                             ),
                             if (info?.readingTrack != null &&
                                 info!.readingTrack!.isNotEmpty) ...[
@@ -1157,8 +1225,8 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
             ),
             if (student?.studentInfo != null)
               Positioned(
-                top: 8.h,
-                right: 8.w,
+                top: 10.h,
+                right: 10.w,
                 child: Container(
                   padding: EdgeInsets.all(5.w),
                   decoration: BoxDecoration(
@@ -1171,10 +1239,9 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
               ),
             Positioned(
               bottom: 10.h,
-              left: 10.w,
-              right: 10.w,
-              child: Align(
-                alignment: Alignment.centerLeft,
+              left: 8.w,
+              right: 8.w,
+              child: Center(
                 child: _badge(studentName, isOnline: true),
               ),
             ),
@@ -1186,6 +1253,7 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
 
   Widget _buildControlBtn({
     required IconData icon,
+    required String label,
     required Color color,
     required Color bgColor,
     required VoidCallback onTap,
@@ -1193,14 +1261,28 @@ class _MaqraaRoomScreenState extends State<MaqraaRoomScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(30.r),
-      child: Container(
-        padding: EdgeInsets.all(12.w),
-        decoration: BoxDecoration(
-          color: bgColor,
-          shape: BoxShape.circle,
-        ),
-        child: Icon(icon, color: color, size: size ?? 23.sp),
+      borderRadius: BorderRadius.circular(18.r),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: EdgeInsets.all(11.w),
+            decoration: BoxDecoration(
+              color: bgColor,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: size ?? 22.sp),
+          ),
+          SizedBox(height: 4.h),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 10.sp,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -201,16 +201,24 @@ class _RatingsScreenState extends State<RatingsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.people, size: 16.sp, color: Colors.grey),
-                  SizedBox(width: 5.w),
-                  Text(
-                    '${'capacity'.tr(context)} ${session.maxParticipants} ${'students_count'.tr(context)}',
-                    style: TextStyle(fontSize: 14.sp, color: Colors.grey[600]),
-                  ),
-                ],
+              Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.people, size: 16.sp, color: Colors.grey),
+                    SizedBox(width: 5.w),
+                    Flexible(
+                      child: Text(
+                        '${'capacity'.tr(context)} ${session.maxParticipants} ${'students_count'.tr(context)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyle(fontSize: 14.sp, color: Colors.grey[600]),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              SizedBox(width: 8.w),
               if (!isEnded)
                 ElevatedButton(
                   onPressed: () =>

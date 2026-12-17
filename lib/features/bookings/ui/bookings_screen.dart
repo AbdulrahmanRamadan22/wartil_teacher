@@ -51,6 +51,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
               'hasPreloadedToken': true, // Token من /bookings/start — لا نحتاج /join
               'reportableType': 'slot',
               'reportableId': state.slotId ?? state.callId,
+              if (state.bookingEndTime != null)
+                'bookingEndTime': state.bookingEndTime,
             },
           ).then((_) {
             if (context.mounted) {

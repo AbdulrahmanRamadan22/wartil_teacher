@@ -27,6 +27,7 @@ class CallScreen extends StatefulWidget {
   final bool hasPreloadedToken;
   final String reportableType;
   final int? reportableId;
+  final DateTime? bookingEndTime;
 
   const CallScreen({
     super.key,
@@ -39,6 +40,7 @@ class CallScreen extends StatefulWidget {
     this.hasPreloadedToken = false,
     this.reportableType = 'call',
     this.reportableId,
+    this.bookingEndTime,
   });
 
   @override
@@ -182,6 +184,7 @@ class _CallScreenState extends State<CallScreen> {
             studentId: widget.studentId,
             isBooking: widget.reportableType == 'slot' ||
                 widget.reportableType == 'booking',
+            bookingEndTime: widget.bookingEndTime,
           );
         } else {
           // تدفق المكالمة المباشرة: نستدعي /join للحصول على Token

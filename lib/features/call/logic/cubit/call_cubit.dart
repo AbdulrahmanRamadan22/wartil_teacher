@@ -45,6 +45,7 @@ class CallCubit extends Cubit<CallState> {
   Timer? _timer;
   Timer? _statusCheckTimer;
   Timer? _dropGraceTimer;
+  Timer? _bookingEndTimer;
   int _secondsElapsed = 0;
 
   bool _isEnding = false;
@@ -75,7 +76,29 @@ class CallCubit extends Cubit<CallState> {
     isRemoteVideoEnabled = false;
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;
+    _bookingEndTimer?.cancel();
+    _bookingEndTimer = null;
     remoteUid = null;
+  }
+
+  void _startBookingEndTimer(DateTime? endTime) {
+    _bookingEndTimer?.cancel();
+    _bookingEndTimer = null;
+    if (!isBookingCall || endTime == null) return;
+    final remaining = endTime.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      endCall(notifyExternalEnd: true);
+      return;
+    }
+    _bookingEndTimer = Timer(remaining, () {
+      if (!isClosed && !_isEnding) {
+        AppLogger.instance.log(
+          'CALL_CUBIT',
+          'Booking end time reached — ending callId=$callId',
+        );
+        endCall(notifyExternalEnd: true);
+      }
+    });
   }
 
   /// التحقق من صلاحية الميكروفون بدون تعليق المكالمة في الخلفية بسبب طلب الكاميرا
@@ -190,6 +213,7 @@ class CallCubit extends Cubit<CallState> {
     required int callId,
     int? studentId,
     bool isBooking = false,
+    DateTime? bookingEndTime,
   }) async {
     this.callId = callId;
     this.studentId = studentId;
@@ -197,6 +221,7 @@ class CallCubit extends Cubit<CallState> {
     CallService.activeCallId = callId;
     CallService.activeCallCubit = this;
     _resetSessionFlags();
+    _startBookingEndTimer(bookingEndTime);
     AppLogger.instance.log(
       'CALL_CUBIT',
       'startWithToken callId=$callId ch=$channelName uid=$uid',
@@ -292,6 +317,8 @@ class CallCubit extends Cubit<CallState> {
     _timer?.cancel();
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;
+    _bookingEndTimer?.cancel();
+    _bookingEndTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
     _resetAgoraHandlers();
@@ -324,6 +351,16 @@ class CallCubit extends Cubit<CallState> {
       // تجاهل خروج أي UID غير الطالب الحالي
       if (uid != 0 && remoteUid != null && uid != remoteUid) return;
 
+      // في مكالمة الحجز: إذا خرج الطالب أو ألغى، يظل المعلم داخل المكالمة حتى موعد الانتهاء
+      if (isBookingCall) {
+        remoteUid = null;
+        isRemoteVideoEnabled = false;
+        if (!isClosed && !_isEnding) {
+          emit(CallLoaded());
+        }
+        return;
+      }
+
       if (dropped) {
         // انقطاع محتمل (نت الطالب) — نستنى رجوعه قبل ما ننهي المكالمة
         _dropGraceTimer?.cancel();
@@ -348,6 +385,7 @@ class CallCubit extends Cubit<CallState> {
     void callback(int endedCallId) {
       debugPrint(
           '🛑 [CALL_CUBIT] Received onCallEndedByPeer from Pusher: callId=$endedCallId');
+      if (isBookingCall) return; // في الحجز لا نخرج المعلم عند خروج/إلغاء الطالب
       if (callId == null || endedCallId == 0 || callId == endedCallId) {
         _handleRemoteUserLeft(0);
       }
@@ -405,7 +443,7 @@ class CallCubit extends Cubit<CallState> {
 
       if (detail.status) {
         final status = detail.data.status.toLowerCase();
-        if (_endedStatuses.contains(status)) {
+        if (!isBookingCall && _endedStatuses.contains(status)) {
           debugPrint(
               '🛑 [CALL_CUBIT] Server reported call status as "$status". Ending call.');
           _handleRemoteUserLeft(0);
@@ -521,6 +559,8 @@ class CallCubit extends Cubit<CallState> {
     _timer?.cancel();
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;
+    _bookingEndTimer?.cancel();
+    _bookingEndTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
     _resetAgoraHandlers();
@@ -571,6 +611,8 @@ class CallCubit extends Cubit<CallState> {
     _timer?.cancel();
     _dropGraceTimer?.cancel();
     _dropGraceTimer = null;
+    _bookingEndTimer?.cancel();
+    _bookingEndTimer = null;
     _stopStatusCheck();
     _clearPusherListener();
     _resetAgoraHandlers();

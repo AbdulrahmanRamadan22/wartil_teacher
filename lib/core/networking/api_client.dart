@@ -136,8 +136,8 @@ class ApiClient {
       dio.interceptors.add(
         PrettyDioLogger(
           requestHeader: false,
-          requestBody: false,
-          responseBody: false,
+          requestBody: true,
+          responseBody: true,
           responseHeader: false,
           error: true,
           compact: true,

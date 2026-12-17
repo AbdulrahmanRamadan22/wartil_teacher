@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/features/home/data/repos/home_repo.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_state.dart';
 import 'package:waratel_app/features/bookings/data/models/booking_model.dart'; // Contains BookingModel & SoonResponse
+import 'package:waratel_app/features/bookings/domain/repos/i_bookings_repo.dart';
 
 import 'package:waratel_app/features/ratings/data/repos/ratings_repo.dart';
 import 'package:waratel_app/features/call/data/models/call_model.dart';
@@ -79,30 +81,38 @@ class HomeCubit extends Cubit<HomeState> {
       // Direct call to teacher/soon endpoint (fast and lightweight)
       final response = await _homeRepo.getSoon();
 
-      if (response == null) {
-        soonBooking = null;
-        if (!isClosed) emit(HomeSoonLoaded(null));
-        return;
-      }
-
-      // Parse using SoonResponse model
+      // Parse using SoonResponse model (if response is null, fallback below will check /bookings)
       final soonResponse = SoonResponse.fromJson(
           response is Map<String, dynamic> ? response : {});
 
-      final booking = soonResponse.booking;
+      BookingModel? booking = soonResponse.booking;
+      final now = DateTime.now();
 
-      if (booking == null) {
-        soonBooking = null;
-        if (!isClosed) emit(HomeSoonLoaded(null));
-        return;
+      bool isDisplayable(BookingModel? b) {
+        if (b == null) return false;
+        final status = b.bookingStatus.toLowerCase();
+        if (status == 'cancelled' || b.isPast) {
+          return false;
+        }
+        return now.isBefore(b.endDateTime);
       }
 
-      // If the session is completed, cancelled, past, or time has elapsed, hide it from Home
-      final now = DateTime.now();
-      if (booking.bookingStatus.toLowerCase() == 'completed' ||
-          booking.bookingStatus.toLowerCase() == 'cancelled' ||
-          booking.isPast ||
-          now.isAfter(booking.endDateTime)) {
+      // Fallback: إذا لم يرجع /teacher/soon جلسة، نجلب أقرب جلسة قادمة من /teacher/bookings
+      if (!isDisplayable(booking)) {
+        try {
+          final bookingsRes = await getIt<IBookingsRepo>().getBookings();
+          for (final item in bookingsRes.upcoming) {
+            if (isDisplayable(item)) {
+              booking = item;
+              break;
+            }
+          }
+        } catch (e) {
+          debugPrint('⚠️ [HOME CUBIT] Fallback getBookings error: $e');
+        }
+      }
+
+      if (!isDisplayable(booking)) {
         soonBooking = null;
         if (!isClosed) emit(HomeSoonLoaded(null));
         return;

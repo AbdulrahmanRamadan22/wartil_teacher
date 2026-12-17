@@ -72,9 +72,9 @@ class _NextSessionCardState extends State<NextSessionCard> {
         final booking = context.read<HomeCubit>().soonBooking;
 
         if (booking == null ||
-            booking.bookingStatus.toLowerCase() == 'completed' ||
             booking.bookingStatus.toLowerCase() == 'cancelled' ||
-            booking.isPast) {
+            booking.isPast ||
+            DateTime.now().isAfter(booking.endDateTime)) {
           return const SizedBox.shrink();
         }
 
@@ -105,7 +105,8 @@ class _NextSessionCardState extends State<NextSessionCard> {
                       fontSize: 14.sp,
                     ),
                   ),
-                  if (booking.bookingStatus == 'scheduled')
+                  if (booking.bookingStatus == 'scheduled' ||
+                      booking.bookingStatus == 'completed')
                     Container(
                       padding:
                           EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
@@ -226,6 +227,8 @@ class _NextSessionCardState extends State<NextSessionCard> {
                               'hasPreloadedToken': true, // من /bookings/start
                               'reportableType': 'slot',
                               'reportableId': state.slotId ?? booking.slotId,
+                              'bookingEndTime':
+                                  state.bookingEndTime ?? booking.endDateTime,
                             },
                           ).then((_) {
                             // تحديث بيانات الجلسات فقط بعد انتهاء المكالمة والرجوع للرئيسية
@@ -271,6 +274,7 @@ class _NextSessionCardState extends State<NextSessionCard> {
                                     booking.student.name,
                                     studentId: booking.student.id,
                                     slotId: booking.slotId,
+                                    bookingEndTime: booking.endDateTime,
                                   );
                             }
                           },

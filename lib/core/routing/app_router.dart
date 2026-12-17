@@ -64,6 +64,9 @@ class AppRouter {
             reportableId: args['reportableId'] is int
                 ? args['reportableId']
                 : int.tryParse(args['reportableId']?.toString() ?? ''),
+            bookingEndTime: args['bookingEndTime'] is DateTime
+                ? args['bookingEndTime'] as DateTime
+                : DateTime.tryParse(args['bookingEndTime']?.toString() ?? ''),
           ),
         );
 

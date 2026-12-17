@@ -59,10 +59,20 @@ class BookingsCubit extends Cubit<BookingsState> {
     String studentName, {
     int? studentId,
     int? slotId,
+    DateTime? bookingEndTime,
   }) async {
     if (bookingId <= 0) {
       emit(StartCallError('معرف الحجز غير صالح'));
       return;
+    }
+    DateTime? resolvedEndTime = bookingEndTime;
+    if (resolvedEndTime == null) {
+      for (final b in _upcomingBookings) {
+        if (b.bookingId == bookingId || (slotId != null && b.slotId == slotId)) {
+          resolvedEndTime = b.endDateTime;
+          break;
+        }
+      }
     }
     emit(StartCallLoading());
     try {
@@ -83,6 +93,7 @@ class BookingsCubit extends Cubit<BookingsState> {
           callId: effectiveCallId,
           studentId: studentId,
           slotId: slotId,
+          bookingEndTime: resolvedEndTime,
         ));
       } else {
         emit(StartCallError('فشل بدء المكالمة'));
