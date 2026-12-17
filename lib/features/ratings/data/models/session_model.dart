@@ -156,6 +156,9 @@ class StartSessionData {
   @JsonKey(name: 'is_recording')
   final bool isRecording;
 
+  @JsonKey(defaultValue: <AttendanceStudent>[])
+  final List<AttendanceStudent> attendees;
+
   StartSessionData({
     required this.agoraToken,
     required this.channelName,
@@ -163,6 +166,7 @@ class StartSessionData {
     required this.uid,
     required this.role,
     required this.isRecording,
+    this.attendees = const [],
   });
 
   factory StartSessionData.fromJson(Map<String, dynamic> json) =>
@@ -243,11 +247,124 @@ class AttendanceSummary {
 }
 
 @JsonSerializable(createToJson: false)
+class StudentInfo {
+  @JsonKey(name: 'user_id')
+  final int? userId;
+  @JsonKey(name: 'student_id')
+  final int? studentId;
+  final String? name;
+  final String? email;
+  final String? phone;
+  final String? photo;
+  final String? gender;
+  final int? age;
+  final String? country;
+  @JsonKey(name: 'country_code')
+  final String? countryCode;
+  final String? qualification;
+  @JsonKey(name: 'professional_status')
+  final String? professionalStatus;
+  @JsonKey(name: 'reading_level')
+  final String? readingLevel;
+  @JsonKey(name: 'reading_track')
+  final String? readingTrack;
+  @JsonKey(name: 'memorized_amount')
+  final String? memorizedAmount;
+  @JsonKey(name: 'preferred_teacher_language')
+  final String? preferredTeacherLanguage;
+  @JsonKey(name: 'plan_name')
+  final String? planName;
+  @JsonKey(name: 'reading_type')
+  final String? readingType;
+
+  StudentInfo({
+    this.userId,
+    this.studentId,
+    this.name,
+    this.email,
+    this.phone,
+    this.photo,
+    this.gender,
+    this.age,
+    this.country,
+    this.countryCode,
+    this.qualification,
+    this.professionalStatus,
+    this.readingLevel,
+    this.readingTrack,
+    this.memorizedAmount,
+    this.preferredTeacherLanguage,
+    this.planName,
+    this.readingType,
+  });
+
+  factory StudentInfo.fromJson(Map<String, dynamic> json) =>
+      _$StudentInfoFromJson(json);
+}
+
+@JsonSerializable(createToJson: false)
 class AttendanceStudent {
   final int id;
+  @JsonKey(name: 'user_id')
+  final int? userId;
+  final int? uid;
   final String? name;
+  @JsonKey(name: 'student_name')
+  final String? studentName;
+  @JsonKey(name: 'student_email')
+  final String? studentEmail;
+  @JsonKey(name: 'student_photo')
+  final String? studentPhoto;
+  @JsonKey(name: 'student_info')
+  final StudentInfo? studentInfo;
+  @JsonKey(name: 'joined_at')
+  final String? joinedAt;
+  @JsonKey(name: 'left_at')
+  final String? leftAt;
+  @JsonKey(name: 'duration_minutes')
+  final int? durationMinutes;
+  @JsonKey(name: 'is_present')
+  final bool? isPresent;
 
-  AttendanceStudent({required this.id, this.name});
+  AttendanceStudent({
+    required this.id,
+    this.userId,
+    this.uid,
+    this.name,
+    this.studentName,
+    this.studentEmail,
+    this.studentPhoto,
+    this.studentInfo,
+    this.joinedAt,
+    this.leftAt,
+    this.durationMinutes,
+    this.isPresent,
+  });
+
+  int get effectiveUid => uid ?? userId ?? id;
+
+  String? get displayName {
+    if (studentName != null && studentName!.trim().isNotEmpty) {
+      return studentName!.trim();
+    }
+    if (studentInfo?.name != null && studentInfo!.name!.trim().isNotEmpty) {
+      return studentInfo!.name!.trim();
+    }
+    if (name != null && name!.trim().isNotEmpty) {
+      return name!.trim();
+    }
+    return null;
+  }
+
+  String? get displayPhoto {
+    if (studentPhoto != null && studentPhoto!.trim().isNotEmpty) {
+      return studentPhoto!.trim();
+    }
+    if (studentInfo?.photo != null && studentInfo!.photo!.trim().isNotEmpty) {
+      return studentInfo!.photo!.trim();
+    }
+    return null;
+  }
 
   factory AttendanceStudent.fromJson(Map<String, dynamic> json) =>
       _$AttendanceStudentFromJson(json);

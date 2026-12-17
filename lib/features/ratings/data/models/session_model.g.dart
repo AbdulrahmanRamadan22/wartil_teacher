@@ -71,6 +71,11 @@ StartSessionData _$StartSessionDataFromJson(Map<String, dynamic> json) =>
       uid: (json['uid'] as num).toInt(),
       role: json['role'] as String,
       isRecording: json['is_recording'] as bool,
+      attendees: (json['attendees'] as List<dynamic>?)
+              ?.map(
+                  (e) => AttendanceStudent.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [],
     );
 
 EndSessionResponse _$EndSessionResponseFromJson(Map<String, dynamic> json) =>
@@ -106,8 +111,41 @@ AttendanceSummary _$AttendanceSummaryFromJson(Map<String, dynamic> json) =>
       activeNow: (json['active_now'] as num).toInt(),
     );
 
+StudentInfo _$StudentInfoFromJson(Map<String, dynamic> json) => StudentInfo(
+      userId: (json['user_id'] as num?)?.toInt(),
+      studentId: (json['student_id'] as num?)?.toInt(),
+      name: json['name'] as String?,
+      email: json['email'] as String?,
+      phone: json['phone'] as String?,
+      photo: json['photo'] as String?,
+      gender: json['gender'] as String?,
+      age: (json['age'] as num?)?.toInt(),
+      country: json['country'] as String?,
+      countryCode: json['country_code'] as String?,
+      qualification: json['qualification'] as String?,
+      professionalStatus: json['professional_status'] as String?,
+      readingLevel: json['reading_level'] as String?,
+      readingTrack: json['reading_track'] as String?,
+      memorizedAmount: json['memorized_amount'] as String?,
+      preferredTeacherLanguage: json['preferred_teacher_language'] as String?,
+      planName: json['plan_name'] as String?,
+      readingType: json['reading_type'] as String?,
+    );
+
 AttendanceStudent _$AttendanceStudentFromJson(Map<String, dynamic> json) =>
     AttendanceStudent(
       id: (json['id'] as num).toInt(),
+      userId: (json['user_id'] as num?)?.toInt(),
+      uid: (json['uid'] as num?)?.toInt(),
       name: json['name'] as String?,
+      studentName: json['student_name'] as String?,
+      studentEmail: json['student_email'] as String?,
+      studentPhoto: json['student_photo'] as String?,
+      studentInfo: json['student_info'] == null
+          ? null
+          : StudentInfo.fromJson(json['student_info'] as Map<String, dynamic>),
+      joinedAt: json['joined_at'] as String?,
+      leftAt: json['left_at'] as String?,
+      durationMinutes: (json['duration_minutes'] as num?)?.toInt(),
+      isPresent: json['is_present'] as bool?,
     );
