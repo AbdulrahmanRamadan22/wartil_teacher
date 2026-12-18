@@ -6,7 +6,6 @@ import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/features/profile/logic/cubit/profile_cubit.dart';
 import 'package:waratel_app/features/profile/logic/cubit/profile_state.dart';
 import 'package:waratel_app/features/profile/data/models/profile_models.dart';
-import 'package:waratel_app/features/diagnostics/ui/diagnostics_screen.dart';
 import 'package:waratel_app/features/localization/data/app_localizations.dart';
 import 'package:waratel_app/features/localization/logic/cubit/locale_cubit.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -34,11 +33,9 @@ class CustomDrawer extends StatelessWidget {
                 builder: (context, state) {
                   ProfileUser? user;
                   String? photoPath;
-                  String salary = '0.00';
                   if (state is ProfileLoaded) {
                     user = state.profileResponse.user;
                     photoPath = state.profileResponse.profile?.profilePhotoPath;
-                    salary = state.profileResponse.profile?.salary ?? '0.00';
                   }
                   return Container(
                     padding:
@@ -69,26 +66,15 @@ class CustomDrawer extends StatelessWidget {
                         ),
                         SizedBox(width: 12.w),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                user?.name ?? 'teacher'.tr(context),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16.sp,
-                                  color: Colors.white,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                '$salary ${'usd'.tr(context)}',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.75),
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            user?.name ?? 'teacher'.tr(context),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16.sp,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ],
@@ -149,19 +135,6 @@ class CustomDrawer extends StatelessWidget {
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.pushNamed(context, Routes.terms);
-                      },
-                    ),
-                    _DrawerMenuItem(
-                      icon: Icons.bug_report_outlined,
-                      label: 'سجل التشخيص (Logs)',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const DiagnosticsScreen(),
-                          ),
-                        );
                       },
                     ),
                     _DrawerMenuItem(
