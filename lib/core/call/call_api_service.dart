@@ -1,6 +1,5 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/core/networking/api_constants.dart';
 
 /// نموذج بيانات المكالمة المستلمة من الـ API عند الانضمام
@@ -37,15 +36,11 @@ class CallApiService {
       final response = await _dio.post(ApiConstants.teacherJoinCall(callId));
       final body = response.data as Map<String, dynamic>;
       if (body['status'] == true) {
-        AppLogger.instance.log('CALL_API', 'join($callId) -> 200 OK');
         return JoinCallData.fromJson(body['data'] as Map<String, dynamic>);
       }
-      AppLogger.instance
-          .log('CALL_API', 'join($callId) -> status=false: ${body['message']}');
       debugPrint('❌ joinCall: status=false → ${body['message']}');
       return null;
     } catch (e) {
-      AppLogger.instance.log('CALL_API', 'join($callId) ERROR: $e');
       debugPrint('❌ joinCall error: $e');
       return null;
     }
@@ -63,11 +58,8 @@ class CallApiService {
         data: body.isEmpty ? null : body,
       );
       final respBody = response.data as Map<String, dynamic>;
-      AppLogger.instance.log(
-          'CALL_API', 'end($callId, reason=$reason) -> ${respBody['status']}');
       return respBody['status'] == true;
     } catch (e) {
-      AppLogger.instance.log('CALL_API', 'end($callId) ERROR: $e');
       debugPrint('❌ endCall error: $e');
       return false;
     }
@@ -90,14 +82,8 @@ class CallApiService {
         },
       );
       final respBody = response.data as Map<String, dynamic>;
-      final ok = respBody['status'] == true;
-      AppLogger.instance.log(
-        'VOIP_API',
-        'POST voip-token ($environment) -> status=${response.statusCode}, body=$respBody',
-      );
-      return ok;
+      return respBody['status'] == true;
     } catch (e) {
-      AppLogger.instance.log('VOIP_API', 'POST voip-token ERROR: $e');
       debugPrint('❌ registerVoipToken error: $e');
       return false;
     }

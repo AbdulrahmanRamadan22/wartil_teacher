@@ -1,6 +1,5 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
-import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/core/networking/api_constants.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 
@@ -64,7 +63,6 @@ class AgoraService {
       // تفعيل الصوت والفيديو
       await _engine!.enableAudio();
       await _engine!.enableVideo();
-      AppLogger.instance.log('AGORA', 'Engine initialized (iOS=${Platform.isIOS})');
 
       // ضبط إعدادات الفيديو لتحسين الأداء وتقليل التقطيع (Stuttering/Distortion)
       await _engine!.setVideoEncoderConfiguration(
@@ -79,26 +77,13 @@ class AgoraService {
       _engine!.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (connection, elapsed) {
-            AppLogger.instance.log(
-              'AGORA',
-              'Joined channel=${connection.channelId} uid=${connection.localUid} (${elapsed}ms)',
-            );
             debugPrint('✅ [AGORA] Joined channel successfully');
           },
-          onConnectionStateChanged: (connection, state, reason) {
-            AppLogger.instance.log(
-              'AGORA',
-              'ConnectionState=$state reason=$reason',
-            );
-          },
           onUserJoined: (connection, uid, elapsed) {
-            AppLogger.instance.log('AGORA', 'Remote user joined uid=$uid');
             debugPrint('👥 [AGORA] Remote user joined: $uid');
             onUserJoined?.call(uid);
           },
           onUserOffline: (connection, uid, reason) {
-            AppLogger.instance
-                .log('AGORA', 'Remote user left uid=$uid reason=$reason');
             debugPrint('👥 [AGORA] Remote user left: $uid | Reason: $reason');
             onUserLeft?.call(
               uid,
@@ -124,7 +109,6 @@ class AgoraService {
             onRemoteVideoChanged?.call(remoteUid, !muted);
           },
           onError: (err, msg) {
-            AppLogger.instance.log('AGORA_ERR', '$err: $msg');
             debugPrint('❌ [AGORA ERROR] $err: $msg');
             onError?.call(msg);
           },
@@ -146,18 +130,14 @@ class AgoraService {
     required int uid,
   }) async {
     await initialize();
-    if (_engine == null) {
-      AppLogger.instance.log('AGORA_ERR', 'joinChannel aborted: _engine is null');
-      return;
-    }
-    AppLogger.instance.log('AGORA', 'joinChannel ch=$channelName uid=$uid');
+    if (_engine == null) return;
     _isInChannel = true;
     try {
       await _engine!.enableAudio();
       await _engine!.enableLocalAudio(true);
       await _engine!.muteLocalAudioStream(false);
     } catch (e) {
-      AppLogger.instance.log('AGORA_ERR', 'enableAudio warning: $e');
+      debugPrint('⚠️ [AGORA] enableAudio warning: $e');
     }
     // آمن لو متكرر، ويعوّض disableVideo() اللي بتتنفذ في joinAudioChannel (المقرأة)
     try {
@@ -188,7 +168,6 @@ class AgoraService {
   }) async {
     await initialize();
     if (_engine == null) return;
-    AppLogger.instance.log('AGORA', 'joinAudioChannel ch=$channelName uid=$uid');
     _isInChannel = true;
     await _engine!.enableAudio();
     await _engine!.enableLocalAudio(true);
@@ -213,7 +192,6 @@ class AgoraService {
     if (_isInitialized && _engine != null && _isInChannel) {
       _isInChannel = false;
       try {
-        AppLogger.instance.log('AGORA', 'leaveChannel');
         await _engine!.leaveChannel();
       } catch (e) {
         debugPrint('⚠️ [AGORA] leaveChannel error: $e');
@@ -240,7 +218,6 @@ class AgoraService {
         await _engine!.updateChannelMediaOptions(
           const ChannelMediaOptions(publishCameraTrack: true),
         );
-        AppLogger.instance.log('AGORA', 'Local video enabled + startPreview');
       } else {
         await _engine!.stopPreview();
         await _engine!.muteLocalVideoStream(true);
@@ -248,10 +225,8 @@ class AgoraService {
         await _engine!.updateChannelMediaOptions(
           const ChannelMediaOptions(publishCameraTrack: false),
         );
-        AppLogger.instance.log('AGORA', 'Local video disabled + stopPreview');
       }
     } catch (e) {
-      AppLogger.instance.log('AGORA_ERR', 'enableLocalVideo($enable) error: $e');
       debugPrint('⚠️ [AGORA] enableLocalVideo error: $e');
     }
   }

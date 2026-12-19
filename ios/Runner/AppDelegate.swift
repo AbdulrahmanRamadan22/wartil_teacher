@@ -6,56 +6,33 @@ import UIKit
 import flutter_callkit_incoming
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate, CallkitIncomingAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PKPushRegistryDelegate, CallkitIncomingAppDelegate {
   private var voipRegistry: PKPushRegistry?
-  private let nativeLogsKey = "wartil_native_voip_logs"
+  private var pendingVoipToken: String?
+  private let devicePushTokenVoIPKey = "DevicePushTokenVoIP"
+  private lazy var fallbackCallKit = FallbackCallKitHandler()
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
-
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let diagChannel = FlutterMethodChannel(
-        name: "com.wartilteacher.app/diagnostics",
-        binaryMessenger: controller.binaryMessenger
-      )
-      diagChannel.setMethodCallHandler { [weak self] call, result in
-        guard let self = self else {
-          result([])
-          return
-        }
-        if call.method == "getNativeVoipLogs" {
-          result(UserDefaults.standard.stringArray(forKey: self.nativeLogsKey) ?? [])
-        } else if call.method == "clearNativeVoipLogs" {
-          UserDefaults.standard.removeObject(forKey: self.nativeLogsKey)
-          result(nil)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-    }
-
     let registry = PKPushRegistry(queue: DispatchQueue.main)
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
     self.voipRegistry = registry
-    appendNativeLog("App launched & PKPushRegistry registered (pluginReady=\(SwiftFlutterCallkitIncomingPlugin.sharedInstance != nil))")
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  private func appendNativeLog(_ message: String) {
-    let df = DateFormatter()
-    df.dateFormat = "HH:mm:ss.SSS"
-    let entry = "[\(df.string(from: Date()))] [iOS] \(message)"
-    var logs = UserDefaults.standard.stringArray(forKey: nativeLogsKey) ?? []
-    logs.append(entry)
-    if logs.count > 60 {
-      logs.removeFirst(logs.count - 60)
+  // MARK: - FlutterImplicitEngineDelegate (UIScene Lifecycle)
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    if let token = pendingVoipToken, !token.isEmpty {
+      SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(token)
+      pendingVoipToken = nil
     }
-    UserDefaults.standard.set(logs, forKey: nativeLogsKey)
   }
 
   // MARK: - PKPushRegistryDelegate
@@ -67,9 +44,12 @@ import flutter_callkit_incoming
   ) {
     guard type == .voIP else { return }
     let deviceToken = credentials.token.map { String(format: "%02x", $0) }.joined()
-    let preview = String(deviceToken.prefix(12))
-    appendNativeLog("didUpdate VoIP token: \(preview)... (len=\(deviceToken.count), pluginReady=\(SwiftFlutterCallkitIncomingPlugin.sharedInstance != nil))")
-    SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(deviceToken)
+    UserDefaults.standard.set(deviceToken, forKey: devicePushTokenVoIPKey)
+    if let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance {
+      plugin.setDevicePushTokenVoIP(deviceToken)
+    } else {
+      pendingVoipToken = deviceToken
+    }
   }
 
   func pushRegistry(
@@ -77,7 +57,8 @@ import flutter_callkit_incoming
     didInvalidatePushTokenFor type: PKPushType
   ) {
     guard type == .voIP else { return }
-    appendNativeLog("didInvalidatePushTokenFor VoIP")
+    pendingVoipToken = nil
+    UserDefaults.standard.set("", forKey: devicePushTokenVoIPKey)
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP("")
   }
 
@@ -117,8 +98,6 @@ import flutter_callkit_incoming
       extra["call_uuid"] = uuid
     }
 
-    appendNativeLog("didReceiveIncomingPush: event=\(event), uuid=\(uuid), call_id=\(extra["call_id"] ?? "nil"), pluginReady=\(SwiftFlutterCallkitIncomingPlugin.sharedInstance != nil)")
-
     let data = flutter_callkit_incoming.Data(
       id: uuid,
       nameCaller: nameCaller,
@@ -133,62 +112,103 @@ import flutter_callkit_incoming
     data.audioSessionActive = true
     data.extra = extra as NSDictionary
 
-    guard let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance else {
-      appendNativeLog("ERROR: SwiftFlutterCallkitIncomingPlugin.sharedInstance is nil!")
-      completion()
+    if let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance {
+      if event == "call_ended" {
+        plugin.showCallkitIncoming(data, fromPushKit: true) {
+          plugin.endCall(data)
+          completion()
+        }
+      } else {
+        plugin.showCallkitIncoming(data, fromPushKit: true) {
+          completion()
+        }
+      }
       return
     }
 
-    if event == "call_ended" {
-      plugin.showCallkitIncoming(data, fromPushKit: true) { [weak self] in
-        self?.appendNativeLog("CallKit shown+ended for call_ended uuid=\(uuid)")
-        plugin.endCall(data)
-        completion()
-      }
-    } else {
-      plugin.showCallkitIncoming(data, fromPushKit: true) { [weak self] in
-        self?.appendNativeLog("CallKit shown for incoming_call uuid=\(uuid)")
-        completion()
-      }
-    }
+    // Fallback when woken in background via PushKit before any UIWindowScene connects
+    fallbackCallKit.reportIncomingCall(
+      uuidString: uuid,
+      nameCaller: nameCaller,
+      handle: handle,
+      immediatelyEnd: event == "call_ended",
+      completion: completion
+    )
   }
 
   // MARK: - CallkitIncomingAppDelegate
 
   func onAccept(_ call: Call, _ action: CXAnswerCallAction) {
-    appendNativeLog("CallKit onAccept uuid=\(call.uuid.uuidString)")
     action.fulfill()
   }
 
   func onDecline(_ call: Call, _ action: CXEndCallAction) {
-    appendNativeLog("CallKit onDecline uuid=\(call.uuid.uuidString)")
     action.fulfill()
   }
 
   func onEnd(_ call: Call, _ action: CXEndCallAction) {
-    appendNativeLog("CallKit onEnd uuid=\(call.uuid.uuidString)")
     action.fulfill()
   }
 
-  func onTimeOut(_ call: Call) {
-    appendNativeLog("CallKit onTimeOut uuid=\(call.uuid.uuidString)")
-  }
+  func onTimeOut(_ call: Call) {}
 
   func didActivateAudioSession(_ audioSession: AVAudioSession) {
-    appendNativeLog("CallKit didActivateAudioSession category=\(audioSession.category.rawValue) mode=\(audioSession.mode.rawValue)")
     do {
       try audioSession.setCategory(.playAndRecord, mode: .videoChat, options: [.allowBluetooth, .defaultToSpeaker])
       try audioSession.setActive(true)
     } catch {
-      appendNativeLog("AudioSession config error: \(error.localizedDescription)")
+      NSLog("AudioSession config error: \(error.localizedDescription)")
     }
   }
 
-  func didDeactivateAudioSession(_ audioSession: AVAudioSession) {
-    appendNativeLog("CallKit didDeactivateAudioSession")
+  func didDeactivateAudioSession(_ audioSession: AVAudioSession) {}
+
+  func providerDidReset() {}
+}
+
+private final class FallbackCallKitHandler: NSObject, CXProviderDelegate {
+  private lazy var provider: CXProvider = {
+    let config = CXProviderConfiguration()
+    config.supportsVideo = false
+    config.maximumCallGroups = 1
+    config.maximumCallsPerCallGroup = 1
+    config.supportedHandleTypes = [.generic]
+    let p = CXProvider(configuration: config)
+    p.setDelegate(self, queue: nil)
+    return p
+  }()
+
+  private let callController = CXCallController()
+
+  func reportIncomingCall(
+    uuidString: String,
+    nameCaller: String,
+    handle: String,
+    immediatelyEnd: Bool,
+    completion: @escaping () -> Void
+  ) {
+    let uuid = UUID(uuidString: uuidString) ?? UUID()
+    let update = CXCallUpdate()
+    update.remoteHandle = CXHandle(type: .generic, value: handle)
+    update.localizedCallerName = nameCaller
+    update.hasVideo = false
+
+    provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
+      if error == nil && immediatelyEnd {
+        let endAction = CXEndCallAction(call: uuid)
+        self?.callController.request(CXTransaction(action: endAction)) { _ in }
+      }
+      completion()
+    }
   }
 
-  func providerDidReset() {
-    appendNativeLog("CallKit providerDidReset")
+  func providerDidReset(_ provider: CXProvider) {}
+
+  func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+    action.fulfill()
   }
 }

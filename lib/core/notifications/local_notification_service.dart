@@ -11,9 +11,9 @@ class LocalNotificationService {
 
     const DarwinInitializationSettings initializationSettingsIOS =
         DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
     );
 
     const InitializationSettings initializationSettings =
@@ -29,6 +29,21 @@ class LocalNotificationService {
             '🔔 [LOCAL NOTIFICATION] Notification cliked: ${response.payload}');
       },
     );
+  }
+
+  static Future<void> requestPermissions() async {
+    try {
+      await _notificationsPlugin
+          .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin>()
+          ?.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          );
+    } catch (e) {
+      debugPrint('⚠️ [LOCAL NOTIFICATION] requestPermissions error: $e');
+    }
   }
 
   static Future<void> showNotification({

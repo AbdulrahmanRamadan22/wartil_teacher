@@ -5,7 +5,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
 import 'package:waratel_app/core/call/call_service.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
-import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/features/call/logic/cubit/call_cubit.dart';
 import 'package:waratel_app/features/call/logic/cubit/call_state.dart';
 import 'package:waratel_app/features/call/ui/widgets/floating_mushaf.dart';
@@ -118,10 +117,6 @@ class _CallScreenState extends State<CallScreen> {
         final pendingCubit = effectiveCallId > 0
             ? CallService.takePendingCallCubit(effectiveCallId)
             : null;
-        AppLogger.instance.log(
-          'CALL_SCREEN',
-          'build callId=$effectiveCallId hasPending=${pendingCubit != null}',
-        );
         if (pendingCubit != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!context.mounted) return;

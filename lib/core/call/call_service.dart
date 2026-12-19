@@ -10,7 +10,6 @@ import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/core/call/call_api_service.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
-import 'package:waratel_app/core/logging/app_logger.dart';
 import 'package:waratel_app/core/networking/api_client.dart';
 import 'package:waratel_app/features/call/logic/cubit/call_cubit.dart';
 import 'package:waratel_app/features/notifications/logic/cubit/notifications_cubit.dart';
@@ -95,20 +94,15 @@ class CallService {
             maxReconnectGapInSeconds: 5,
             onAuthorizer: _onAuthorizer,
             onError: (message, code, error) {
-              AppLogger.instance.log(
-                  'PUSHER', 'ERROR message=$message code=$code error=$error');
               debugPrint(
                   '❌ [PUSHER ERROR] message: $message, code: $code, error: $error');
             },
             onSubscriptionSucceeded: (channelName, data) {
-              AppLogger.instance.log('PUSHER', 'Subscribed: $channelName');
               debugPrint('✅ [PUSHER] Subscribed: $channelName');
             },
             onEvent: _onPusherEvent,
             onConnectionStateChange: (currentState, previousState) {
               _connectionState = currentState.toUpperCase();
-              AppLogger.instance
-                  .log('PUSHER', 'State: $previousState -> $currentState');
               debugPrint('🔌 [PUSHER] State: $previousState → $currentState');
             },
           )
@@ -218,8 +212,6 @@ class CallService {
           '⚠️ [PUSHER AUTH] Invalid auth response for $channelName: $raw');
       return null;
     } catch (e) {
-      AppLogger.instance
-          .log('PUSHER_AUTH', 'Failed for $channelName: $e');
       debugPrint(
           '❌ [PUSHER AUTH ERROR] Auth failed for channel $channelName: $e');
       return null;
@@ -792,8 +784,6 @@ class CallService {
     // على iOS، PushKit (في AppDelegate) يعرض CallKit دائماً لكل مكالمة واردة.
     // إذا كان الديالوج الداخلي معروضاً بالفعل في المقدمة، نتجنب عرض CallKit مرتين لنفس الـ UUID.
     if (Platform.isIOS && _inAppDialogContext != null) {
-      AppLogger.instance.log(
-          'CALLKIT', 'Skipping duplicate Dart showCallkitIncoming on iOS foreground callId=$callId');
       return;
     }
     final params = CallKitParams(
@@ -846,8 +836,6 @@ class CallService {
       ),
     );
 
-    AppLogger.instance.log(
-        'CALLKIT', 'showCallkitIncoming uuid=$uuid callId=$callId');
     await FlutterCallkitIncoming.showCallkitIncoming(params);
 
     // التحقق من أن المكالمة تم تسجيلها بالفعل في CallKit
@@ -866,11 +854,15 @@ class CallService {
   // ───────────────── 4. الاستماع لقرار المعلم ────────────
   static bool _callPermissionsRequested = false;
 
-  /// يطلب أذونات ظهور شاشة الرنين على أندرويد (الإشعارات + Full-screen intent).
-  /// استدعيها مرة بعد تسجيل الدخول (في HomeLayout.initState جنب listenToCallEvents).
+  /// يطلب أذونات الإشعارات وشاشة الرنين بعد فتح التطبيق (عند دخول HomeLayout).
   static Future<void> requestCallPermissions() async {
-    if (!Platform.isAndroid || _callPermissionsRequested) return;
+    if (_callPermissionsRequested) return;
     _callPermissionsRequested = true;
+    if (Platform.isIOS) {
+      await LocalNotificationService.requestPermissions();
+      return;
+    }
+    if (!Platform.isAndroid) return;
     try {
       // أندرويد 13+: إذن الإشعارات
       await FlutterCallkitIncoming.requestNotificationPermission({
@@ -919,8 +911,6 @@ class CallService {
                   (callKitParams.extra?['student_id'] ?? '').toString()) ??
               0;
 
-          AppLogger.instance.log(
-              'CALLKIT', 'Accept callId=$callId channel=$channelName');
           debugPrint(
               '✅ [CALLKIT] قبول المكالمة: $callId | الطالب: $studentName | قناة: $channelName | studentId: $studentId');
           _dismissInAppDialog();
@@ -970,11 +960,8 @@ class CallService {
           }
 
           if (callId.isEmpty) {
-            AppLogger.instance.log(
-                'CALLKIT', 'Decline skipped: empty callId uuid=${callKitParams.id}');
             return;
           }
-          AppLogger.instance.log('CALLKIT', 'Decline callId=$callId');
           debugPrint('❌ [CALLKIT] المعلم ضغط رفض: $callId');
           _dismissInAppDialog();
           await _endCallOnServer(api, callId, source: 'decline');
@@ -998,7 +985,6 @@ class CallService {
             break;
           }
 
-          AppLogger.instance.log('CALLKIT', 'Ended from CallKit callId=$callId');
           debugPrint('📴 [CALLKIT] المعلم أنهى المكالمة من CallKit: $callId');
           _dismissInAppDialog();
 
@@ -1029,7 +1015,6 @@ class CallService {
             return;
           }
           // ما نبعتش /end: السيرفر بيعلّمها missed بعد 35ث (و/end من المعلم بيعلّمها rejected = الطالب يشوف "رفض")
-          AppLogger.instance.log('CALLKIT', 'Timeout callId=$callId');
           debugPrint(
               '⏱️ [CALLKIT] انتهى وقت الرنين: uuid=$id → callId=$callId — السيرفر هيعلّمها missed');
           _dismissInAppDialog();
@@ -1146,7 +1131,6 @@ class CallService {
       final cubit = getIt<CallCubit>();
       _pendingCallCubit = cubit;
       _pendingCallCubitId = id;
-      AppLogger.instance.log('CALLKIT', 'Starting headless CallCubit callId=$id');
       unawaited(cubit.joinAndStartCall(id, studentId: studentId));
     }
 
@@ -1163,7 +1147,6 @@ class CallService {
     }
 
     // الانتقال فوراً لـ CallScreen — يتبنّى نفس الـ CallCubit النشط فور بناء الشاشة
-    AppLogger.instance.log('NAV', 'Opening CallScreen callId=$id');
     debugPrint('🚀 [NAV] الانتقال الفوري لـ CallScreen للطالب "$studentName"...');
     navigatorKey.currentState?.pushNamed(
       Routes.call,
@@ -1190,25 +1173,20 @@ class CallService {
       final dynamic raw = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
       final String token = (raw?.toString() ?? '').trim();
       if (token.isEmpty) {
-        AppLogger.instance.log('VOIP', 'getDevicePushTokenVoIP returned EMPTY');
         return;
       }
       if (!force && token == _lastSyncedVoipToken) return;
 
       final String env = kDebugMode ? 'sandbox' : 'production';
-      final preview = token.length > 12 ? '${token.substring(0, 12)}...' : token;
-      AppLogger.instance.log('VOIP', 'Syncing token $preview ($env, force=$force)');
       final ok = await api.registerVoipToken(
         voipToken: token,
         environment: env,
       );
       if (ok) {
         _lastSyncedVoipToken = token;
-        AppLogger.instance.log('VOIP', 'Synced iOS VoIP token ($env) OK');
         debugPrint('✅ [VOIP] Synced iOS VoIP token ($env)');
       }
     } catch (e) {
-      AppLogger.instance.log('VOIP', 'syncIosVoipToken ERROR: $e');
       debugPrint('⚠️ [VOIP] Failed to sync iOS VoIP token: $e');
     }
   }

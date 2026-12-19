@@ -5,7 +5,6 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../../../core/agora/agora_service.dart';
 import '../../../../core/call/call_service.dart';
-import '../../../../core/logging/app_logger.dart';
 import 'package:waratel_app/features/bookings/domain/repos/i_bookings_repo.dart';
 import '../../data/repos/calls_repo.dart';
 import 'call_state.dart';
@@ -92,10 +91,6 @@ class CallCubit extends Cubit<CallState> {
     }
     _bookingEndTimer = Timer(remaining, () {
       if (!isClosed && !_isEnding) {
-        AppLogger.instance.log(
-          'CALL_CUBIT',
-          'Booking end time reached — ending callId=$callId',
-        );
         endCall(notifyExternalEnd: true);
       }
     });
@@ -105,17 +100,14 @@ class CallCubit extends Cubit<CallState> {
   Future<bool> _ensureMicrophonePermission() async {
     try {
       var micStatus = await Permission.microphone.status;
-      AppLogger.instance.log('CALL_CUBIT', 'micStatus=$micStatus');
       if (micStatus.isGranted) return true;
 
       micStatus = await Permission.microphone.request().timeout(
         const Duration(seconds: 6),
         onTimeout: () => PermissionStatus.denied,
       );
-      AppLogger.instance.log('CALL_CUBIT', 'micRequest=$micStatus');
       return micStatus.isGranted;
     } catch (e) {
-      AppLogger.instance.log('CALL_CUBIT', 'micPermission error: $e');
       return false;
     }
   }
@@ -126,7 +118,6 @@ class CallCubit extends Cubit<CallState> {
     CallService.activeCallId = callId;
     CallService.activeCallCubit = this;
     _resetSessionFlags();
-    AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall callId=$callId');
 
     // تهيئة Agora بالتوازي مع فحص الصلاحيات و/join لتقليل زمن دخول المكالمة على iOS
     unawaited(_agoraService.initialize());
@@ -146,10 +137,6 @@ class CallCubit extends Cubit<CallState> {
 
     // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
     if (_isEnding || isClosed) {
-      AppLogger.instance.log(
-        'CALL_CUBIT',
-        'aborted before /join: ending=$_isEnding closed=$isClosed',
-      );
       return;
     }
     if (callId > 0 && CallService.wasCallRecentlyEnded(callId)) {
@@ -161,10 +148,6 @@ class CallCubit extends Cubit<CallState> {
 
     try {
       final response = await _callsRepo.joinCall(callId);
-      AppLogger.instance.log(
-        'CALL_CUBIT',
-        'joinCall($callId) status=${response.status} hasData=${response.data != null} ending=$_isEnding closed=$isClosed',
-      );
 
       // انتهت المكالمة أثناء طلب /join → لا ندخل Agora
       if (_isEnding || isClosed) return;
@@ -196,7 +179,6 @@ class CallCubit extends Cubit<CallState> {
         if (!isClosed) emit(CallError(response.message));
       }
     } catch (e) {
-      AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall error: $e');
       _cleanupAfterFailedJoin();
       if (!isClosed) emit(CallError(e.toString()));
     }
@@ -222,10 +204,6 @@ class CallCubit extends Cubit<CallState> {
     CallService.activeCallCubit = this;
     _resetSessionFlags();
     _startBookingEndTimer(bookingEndTime);
-    AppLogger.instance.log(
-      'CALL_CUBIT',
-      'startWithToken callId=$callId ch=$channelName uid=$uid',
-    );
 
     // المستمعين قبل أي await: عشان call.ended ما يضيعش أثناء طلب الصلاحيات
     _setupAgoraHandlers();
@@ -242,10 +220,6 @@ class CallCubit extends Cubit<CallState> {
 
     // call.ended وصل أثناء الصلاحيات (الشاشة اتبلّغت بالفعل) → لا نكمّل
     if (_isEnding || isClosed) {
-      AppLogger.instance.log(
-        'CALL_CUBIT',
-        'aborted before /join: ending=$_isEnding closed=$isClosed',
-      );
       return;
     }
     if (!isBookingCall &&
@@ -284,7 +258,6 @@ class CallCubit extends Cubit<CallState> {
         emitToggles();
       }
     } catch (e) {
-      AppLogger.instance.log('CALL_CUBIT', 'joinAndStartCall error: $e');
       _cleanupAfterFailedJoin();
       if (!isClosed) emit(CallError(e.toString()));
     }
@@ -487,7 +460,6 @@ class CallCubit extends Cubit<CallState> {
       if (!camStatus.isGranted) {
         camStatus = await Permission.camera.request();
         if (!camStatus.isGranted) {
-          AppLogger.instance.log('CALL_CUBIT', 'camera permission denied');
           return;
         }
       }
@@ -600,7 +572,6 @@ class CallCubit extends Cubit<CallState> {
 
   @override
   Future<void> close() async {
-    AppLogger.instance.log('CALL_CUBIT', 'close() callId=$callId');
     _isEnding = true;
     if (CallService.activeCallId == callId) {
       CallService.activeCallId = null;

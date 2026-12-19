@@ -8,7 +8,6 @@ import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../cache/shared_preferences.dart';
 import '../call/call_service.dart';
 import '../di/dependency_injection.dart';
-import '../logging/app_logger.dart';
 import '../routing/routers.dart';
 import 'api_constants.dart';
 
@@ -20,7 +19,7 @@ class ApiClient {
     _isHandlingUnauthorized = true;
 
     try {
-      AppLogger.instance.log('AUTH', reason);
+      debugPrint('⚠️ [AUTH] $reason');
       await SharedPreferencesService.logout();
 
       if (getIt.isRegistered<CallService>()) {
