@@ -20,11 +20,27 @@ class ScheduleError extends ScheduleState {
 }
 
 // Add Slots States
-class AddSlotsLoading extends ScheduleState {}
+class AddSlotsLoading extends ScheduleState {
+  final int completed;
+  final int total;
+  AddSlotsLoading({this.completed = 0, this.total = 0});
+}
 
 class AddSlotsSuccess extends ScheduleState {
   final String message;
   AddSlotsSuccess(this.message);
+}
+
+class AddSlotsPartialSuccess extends ScheduleState {
+  final int succeededCount;
+  final List<Map<String, String>> failedSlots;
+  final String errorMessage;
+
+  AddSlotsPartialSuccess({
+    required this.succeededCount,
+    required this.failedSlots,
+    required this.errorMessage,
+  });
 }
 
 class AddSlotsError extends ScheduleState {

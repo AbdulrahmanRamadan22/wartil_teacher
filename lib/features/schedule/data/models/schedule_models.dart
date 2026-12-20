@@ -223,3 +223,25 @@ class DeleteSlotsByDayResponse {
     );
   }
 }
+
+/// نتيجة إرسال دفعة مواعيد مع تتبع النجاح والفشل الجزئي
+class BatchSlotsResult {
+  final int totalCount;
+  final List<Map<String, String>> succeededSlots;
+  final List<Map<String, String>> failedSlots;
+  final String? firstErrorMessage;
+
+  const BatchSlotsResult({
+    required this.totalCount,
+    required this.succeededSlots,
+    required this.failedSlots,
+    this.firstErrorMessage,
+  });
+
+  int get succeededCount => succeededSlots.length;
+  int get failedCount => failedSlots.length;
+  bool get isFullSuccess => failedSlots.isEmpty && succeededSlots.isNotEmpty;
+  bool get isPartialSuccess =>
+      succeededSlots.isNotEmpty && failedSlots.isNotEmpty;
+  bool get isFullFailure => succeededSlots.isEmpty && failedSlots.isNotEmpty;
+}

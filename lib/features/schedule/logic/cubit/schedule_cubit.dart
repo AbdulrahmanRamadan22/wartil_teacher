@@ -10,8 +10,12 @@ class ScheduleCubit extends Cubit<ScheduleState> {
 
   Map<String, List<SlotModel>> calendar = {};
 
-  Future<void> loadSchedule({int page = 1, int perPage = 15}) async {
-    if (!isClosed) emit(ScheduleLoading());
+  Future<void> loadSchedule({
+    int page = 1,
+    int perPage = 15,
+    bool showLoading = true,
+  }) async {
+    if (showLoading && !isClosed) emit(ScheduleLoading());
     try {
       final response =
           await scheduleRepo.getMySlots(page: page, perPage: perPage);
@@ -38,26 +42,50 @@ class ScheduleCubit extends Cubit<ScheduleState> {
     required String date,
     required List<Map<String, String>> slots,
   }) async {
-    emit(AddSlotsLoading());
+    final total = slots.length;
+    if (!isClosed) emit(AddSlotsLoading(completed: 0, total: total));
     try {
-      final List<String> startTimes =
-          slots.map((s) => s['start_time']!).toList();
-      final List<String> endTimes = slots.map((s) => s['end_time']!).toList();
-
-      final response = await scheduleRepo.addBatchSlots(
+      final result = await scheduleRepo.addBatchSlots(
         date: date,
-        startTimes: startTimes,
-        endTimes: endTimes,
+        slots: slots,
+        onProgress: (completed, totalCount) {
+          if (!isClosed) {
+            emit(AddSlotsLoading(completed: completed, total: totalCount));
+          }
+        },
       );
 
-      if (!response.status) {
-        throw Exception(response.message);
+      if (result.isFullSuccess) {
+        final msg = result.succeededCount == 1
+            ? 'تم إضافة الموعد بنجاح'
+            : 'تم إضافة ${result.succeededCount} موعد بنجاح';
+        if (!isClosed) emit(AddSlotsSuccess(msg));
+        await loadSchedule(showLoading: false);
+        return;
+      }
+
+      if (result.isPartialSuccess) {
+        if (!isClosed) {
+          emit(
+            AddSlotsPartialSuccess(
+              succeededCount: result.succeededCount,
+              failedSlots: result.failedSlots,
+              errorMessage:
+                  result.firstErrorMessage ?? 'تعذر حفظ بعض المواعيد',
+            ),
+          );
+        }
+        await loadSchedule(showLoading: false);
+        return;
       }
 
       if (!isClosed) {
-        emit(AddSlotsSuccess('تم إضافة المواعيد بنجاح'));
+        emit(
+          AddSlotsError(
+            result.firstErrorMessage ?? 'فشل في إضافة المواعيد. حاول مجدداً',
+          ),
+        );
       }
-      await loadSchedule();
     } catch (e) {
       if (!isClosed) {
         emit(AddSlotsError(e.toString().replaceFirst('Exception: ', '')));

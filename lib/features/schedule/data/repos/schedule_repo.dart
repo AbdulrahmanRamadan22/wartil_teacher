@@ -21,16 +21,16 @@ class ScheduleRepo {
     }
   }
 
-  Future<AddSlotsResponse> addBatchSlots({
+  Future<BatchSlotsResult> addBatchSlots({
     required String date,
-    required List<String> startTimes,
-    required List<String> endTimes,
+    required List<Map<String, String>> slots,
+    void Function(int completed, int total)? onProgress,
   }) async {
     try {
       return await _scheduleApi.addBatchSlots(
         date: date,
-        startTimes: startTimes,
-        endTimes: endTimes,
+        slots: slots,
+        onProgress: onProgress,
       );
     } on DioException catch (e) {
       final data = e.response?.data;

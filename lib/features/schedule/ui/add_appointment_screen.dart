@@ -63,6 +63,36 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
               ),
             );
             Navigator.pop(context, true);
+          } else if (state is AddSlotsPartialSuccess) {
+            setState(() {
+              selectedTimeSlots
+                ..clear()
+                ..addAll(
+                  state.failedSlots.map((s) => Map<String, String>.from(s)),
+                );
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: Colors.white),
+                    SizedBox(width: 8.w),
+                    Expanded(
+                      child: Text(
+                        'تم حفظ ${state.succeededCount} موعد، ولم يُحفظ ${state.failedSlots.length} موعد (${state.errorMessage}). تبقّت المواعيد غير المحفوظة لإعادة المحاولة.',
+                      ),
+                    ),
+                  ],
+                ),
+                backgroundColor: Colors.orange.shade800,
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12.r),
+                ),
+              ),
+            );
           } else if (state is AddSlotsError) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -84,7 +114,10 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
           }
         },
         builder: (context, state) {
-          return Scaffold(
+          final isSubmitting = state is AddSlotsLoading;
+          return AbsorbPointer(
+            absorbing: isSubmitting,
+            child: Scaffold(
             backgroundColor: Colors.white,
             appBar: AppBar(
               backgroundColor: ColorsManager.primaryColor,
@@ -149,6 +182,7 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
                 ],
               ),
             ),
+          ),
           );
         },
       ),
@@ -1322,79 +1356,116 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
 
   // ── Submit Button ─────────────────────────────────────────────────────────
   Widget _buildSubmitButton(BuildContext context, ScheduleState state) {
+    final isSubmitting = state is AddSlotsLoading;
     final hasSlots = selectedTimeSlots.isNotEmpty;
     final count = selectedTimeSlots.length;
+    final int completed = isSubmitting ? state.completed : 0;
+    final int total = isSubmitting ? state.total : 0;
+    final double? progressValue =
+        isSubmitting && total > 0 ? completed / total : null;
 
-    return SizedBox(
-      width: double.infinity,
-      height: 54.h,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: hasSlots
-              ? const LinearGradient(
-                  colors: [ColorsManager.primaryDark, ColorsManager.primaryLight],
-                )
-              : null,
-          color: hasSlots ? null : Colors.grey.shade300,
-          borderRadius: BorderRadius.circular(16.r),
-          boxShadow: hasSlots
-              ? [
-                  BoxShadow(
-                    color: ColorsManager.primaryColor.withValues(alpha: 0.35),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : [],
-        ),
-        child: ElevatedButton.icon(
-          onPressed: state is AddSlotsLoading || !hasSlots
-              ? null
-              : () => _submitSlots(context),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            disabledBackgroundColor: Colors.transparent,
-            disabledForegroundColor: Colors.grey.shade500,
-            shape: RoundedRectangleBorder(
+    final String buttonLabel;
+    if (isSubmitting) {
+      buttonLabel = total > 0
+          ? 'جاري حفظ المواعيد ($completed / $total)...'
+          : 'جاري حفظ المواعيد...';
+    } else if (hasSlots) {
+      buttonLabel = 'حفظ المواعيد ($count موعد)';
+    } else {
+      buttonLabel = 'save_appointments'.tr(context);
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isSubmitting) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8.r),
+            child: LinearProgressIndicator(
+              value: progressValue,
+              minHeight: 6.h,
+              backgroundColor:
+                  ColorsManager.primaryColor.withValues(alpha: 0.15),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                ColorsManager.primaryColor,
+              ),
+            ),
+          ),
+          SizedBox(height: 10.h),
+        ],
+        SizedBox(
+          width: double.infinity,
+          height: 54.h,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: hasSlots
+                  ? const LinearGradient(
+                      colors: [
+                        ColorsManager.primaryDark,
+                        ColorsManager.primaryLight,
+                      ],
+                    )
+                  : null,
+              color: hasSlots ? null : Colors.grey.shade300,
               borderRadius: BorderRadius.circular(16.r),
+              boxShadow: hasSlots
+                  ? [
+                      BoxShadow(
+                        color:
+                            ColorsManager.primaryColor.withValues(alpha: 0.35),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : [],
             ),
-          ),
-          icon: state is AddSlotsLoading
-              ? SizedBox(
-                  width: 20.w,
-                  height: 20.h,
-                  child: const CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2.2,
-                  ),
-                )
-              : const Icon(Icons.cloud_upload_rounded, color: Colors.white),
-          label: Text(
-            state is AddSlotsLoading
-                ? 'جاري حفظ المواعيد...'
-                : hasSlots
-                    ? 'حفظ المواعيد ($count موعد)'
-                    : 'save_appointments'.tr(context),
-            style: TextStyle(
-              fontSize: 16.sp,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+            child: ElevatedButton.icon(
+              onPressed:
+                  isSubmitting || !hasSlots ? null : () => _submitSlots(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                disabledBackgroundColor: Colors.transparent,
+                disabledForegroundColor: Colors.grey.shade500,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16.r),
+                ),
+              ),
+              icon: isSubmitting
+                  ? SizedBox(
+                      width: 20.w,
+                      height: 20.h,
+                      child: const CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.2,
+                      ),
+                    )
+                  : const Icon(Icons.cloud_upload_rounded, color: Colors.white),
+              label: Text(
+                buttonLabel,
+                style: TextStyle(
+                  fontSize: 16.sp,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 
   void _submitSlots(BuildContext context) {
     HapticFeedback.mediumImpact();
     final dateStr = DateFormat('yyyy-MM-dd', 'en').format(selectedDate);
-    debugPrint('Submitting Slots: date=$dateStr slots=$selectedTimeSlots');
+    final slotsCopy =
+        selectedTimeSlots.map((s) => Map<String, String>.from(s)).toList();
+    debugPrint('Submitting Slots: date=$dateStr slots=$slotsCopy');
 
     context.read<ScheduleCubit>().addSlots(
           date: dateStr,
-          slots: selectedTimeSlots,
+          slots: slotsCopy,
         );
   }
 }
