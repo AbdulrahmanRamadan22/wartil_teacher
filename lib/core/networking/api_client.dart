@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
+import '../app_update/app_update_service.dart';
 import '../cache/shared_preferences.dart';
 import '../call/call_service.dart';
 import '../di/dependency_injection.dart';
@@ -89,6 +90,10 @@ class ApiClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          final appHeaders =
+              await AppUpdateService.instance.getRequestHeaders();
+          options.headers.addAll(appHeaders);
+
           if (options.extra['no_auth'] != true) {
             final token = SharedPreferencesService.getToken()?.trim();
             if (token != null) {
@@ -98,6 +103,16 @@ class ApiClient {
           handler.next(options);
         },
         onError: (DioException err, handler) async {
+          if (err.response?.statusCode == 426) {
+            final path = err.requestOptions.path;
+            if (!path.contains(ApiConstants.appVersion)) {
+              unawaited(
+                AppUpdateService.instance.handleHttp426(err.response?.data),
+              );
+            }
+            return handler.next(err);
+          }
+
           if (err.response?.statusCode == 401) {
             final path = err.requestOptions.path;
             final isAuthExempt =

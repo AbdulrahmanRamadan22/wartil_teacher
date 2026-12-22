@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:waratel_app/core/app_update/app_update_model.dart';
+import 'package:waratel_app/core/app_update/app_update_service.dart';
 import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
@@ -60,10 +62,31 @@ class _SplashScreenState extends State<SplashScreen>
       }
     }
 
-    await Future.delayed(const Duration(seconds: 3));
-    if (mounted) {
-      _navigateNext();
+    final results = await Future.wait<dynamic>([
+      Future.delayed(const Duration(seconds: 3)),
+      AppUpdateService.instance.checkForUpdate(forceNetwork: true),
+    ]);
+    if (!mounted) return;
+
+    final AppUpdateDecision decision = results[1] as AppUpdateDecision;
+    if (decision.isForce) {
+      await AppUpdateService.instance.showUpdateDialog(
+        decision,
+        contextOverride: context,
+        onForceCleared: () {
+          if (mounted) {
+            _navigateNext();
+          }
+        },
+      );
+      return;
     }
+
+    if (decision.isOptional) {
+      AppUpdateService.instance.queueOptionalPrompt(decision);
+    }
+
+    _navigateNext();
   }
 
   /// التحقق من الجلسة المحفوظة والانتقال للشاشة المناسبة
@@ -88,6 +111,10 @@ class _SplashScreenState extends State<SplashScreen>
         Navigator.pushReplacementNamed(context, Routes.termsAgreement);
       }
     }
+
+    Future.delayed(const Duration(milliseconds: 500), () {
+      AppUpdateService.instance.showPendingOptionalIfReady();
+    });
   }
 
   @override

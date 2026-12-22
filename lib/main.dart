@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:waratel_app/waratel_app.dart';
+import 'package:waratel_app/core/app_update/app_update_service.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
 import 'package:waratel_app/core/notifications/fcm_service.dart';
@@ -63,13 +64,19 @@ void main() async {
     ),
   );
 
-  // ── تهيئة SharedPreferences ──────────────────────────────
+  // ── تهيئة SharedPreferences وبيانات إصدار التطبيق ─────────
   try {
     await SharedPreferencesService.init();
   } catch (e, stack) {
     // لا نوقف التطبيق - نكمل حتى لو SharedPreferences فشل
     debugPrint('⚠️ [APP START] SharedPreferences error (continuing): $e');
     debugPrint('STK: $stack');
+  }
+
+  try {
+    await AppUpdateService.instance.initPackageInfo();
+  } catch (e) {
+    debugPrint('⚠️ [APP START] PackageInfo init failed (continuing): $e');
   }
 
   // ── تهيئة Dependency Injection ───────────────────────────

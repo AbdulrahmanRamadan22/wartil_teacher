@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:waratel_app/core/app_update/app_update_service.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
@@ -77,6 +78,9 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
         debugPrint('🏠 [HOME LAYOUT] Loading secondary data (Ads & Notifications)...');
         getIt<AdsCubit>().getAds();
         getIt<NotificationsCubit>().loadNotifications();
+        unawaited(
+          AppUpdateService.instance.checkAndPromptIfNeeded(forceNetwork: false),
+        );
       });
     });
   }
@@ -95,6 +99,14 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
       getIt<CallService>().syncIosVoipToken(getIt<CallApiService>());
       if (getIt.isRegistered<FcmService>()) {
         unawaited(getIt<FcmService>().syncDeviceToken());
+      }
+      if (!AppUpdateService.instance.isForceDialogOpen) {
+        unawaited(
+          AppUpdateService.instance.checkAndPromptIfNeeded(
+            allowOptional: false,
+            forceNetwork: false,
+          ),
+        );
       }
       final now = DateTime.now();
       if (_lastResumeRefresh == null ||

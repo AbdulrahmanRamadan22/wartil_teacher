@@ -73,4 +73,7 @@ class ApiConstants {
   static const String v1Notifications = 'v1/notifications';
   static String v1NotificationRead(String id) => 'v1/notifications/$id/read';
   static const String v1NotificationsReadAll = 'v1/notifications/read-all';
+
+  // App Version / Force Update
+  static const String appVersion = 'v1/app-version';
 }
