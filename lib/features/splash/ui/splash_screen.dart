@@ -4,6 +4,7 @@ import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
 import 'package:waratel_app/core/call/call_service.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
+import 'package:waratel_app/core/notifications/fcm_service.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -39,12 +40,30 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Navigate after splash animation
-    Future.delayed(const Duration(seconds: 3), () {
-      if (mounted) {
-        _navigateNext();
+    // التحقق السريع من وجود مكالمة مقبولة أو إشعار فاتح للتطبيق لتخطي انتظار الـ 3 ثوانٍ
+    _decideNavigationTiming();
+  }
+
+  Future<void> _decideNavigationTiming() async {
+    final bool loggedIn = SharedPreferencesService.isLoggedIn();
+    final String? token = SharedPreferencesService.getToken();
+
+    if (loggedIn && token != null && token.isNotEmpty) {
+      final bool hasAcceptedCall = await CallService.hasAcceptedCallOnStartup();
+      final bool hasPendingNotif = getIt.isRegistered<FcmService>() &&
+          getIt<FcmService>().hasPendingNotificationTap;
+      if (hasAcceptedCall || hasPendingNotif) {
+        if (mounted) {
+          _navigateNext();
+        }
+        return;
       }
-    });
+    }
+
+    await Future.delayed(const Duration(seconds: 3));
+    if (mounted) {
+      _navigateNext();
+    }
   }
 
   /// التحقق من الجلسة المحفوظة والانتقال للشاشة المناسبة

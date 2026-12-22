@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "326820369213",
+    "project_id": "wartil-e033e",
+    "storage_bucket": "wartil-e033e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:326820369213:android:7b490193ac3b86dc6f2b54",
+        "android_client_info": {
+          "package_name": "com.wartilteacher.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDC9c6Afpf3wTaZo7QZLeMxf_4gIYtt5gY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

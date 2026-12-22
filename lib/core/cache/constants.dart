@@ -23,6 +23,12 @@ class AppConstants {
   /// مفتاح حفظ حالة الموافقة على الشروط
   static const String hasAgreedToTermsKey = 'has_agreed_to_terms';
 
+  /// المعرف الفريد الثابت للجهاز (للتسجيل في FCM v1)
+  static const String deviceIdKey = 'wartil_device_id';
+
+  /// آخر توكن FCM تم تسجيله (لإلغاء التسجيل عند تسجيل الخروج)
+  static const String lastFcmTokenKey = 'wartil_last_fcm_token';
+
   // ========== إعدادات التطبيق ==========
 
   /// اسم التطبيق

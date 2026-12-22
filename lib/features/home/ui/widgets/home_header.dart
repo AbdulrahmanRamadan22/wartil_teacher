@@ -136,8 +136,8 @@ class HomeHeader extends StatelessWidget {
                     }
                     return NotificationIconButton(
                       onTap: () {
+                        context.read<NotificationsCubit>().loadNotifications();
                         Navigator.pushNamed(context, Routes.notifications);
-                        context.read<NotificationsCubit>().markAsRead();
                       },
                       notificationCount: count,
                       iconColor: ColorsManager.textPrimaryColor,

@@ -8,6 +8,7 @@ import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../cache/shared_preferences.dart';
 import '../call/call_service.dart';
 import '../di/dependency_injection.dart';
+import '../notifications/fcm_service.dart';
 import '../routing/routers.dart';
 import 'api_constants.dart';
 
@@ -21,6 +22,10 @@ class ApiClient {
     try {
       debugPrint('⚠️ [AUTH] $reason');
       await SharedPreferencesService.logout();
+
+      if (getIt.isRegistered<FcmService>()) {
+        getIt<FcmService>().resetSyncState();
+      }
 
       if (getIt.isRegistered<CallService>()) {
         await getIt<CallService>().dispose();

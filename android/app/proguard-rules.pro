@@ -111,6 +111,14 @@
 -dontwarn com.github.bumptech.glide.**
 
 # ============================================================
+# Firebase Messaging & Google Services
+# ============================================================
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**
+-keep class io.flutter.plugins.firebase.** { *; }
+-dontwarn io.flutter.plugins.firebase.**
+
+# ============================================================
 # Google Fonts
 # ============================================================
 -keep class com.google.android.gms.** { *; }

@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/routing/routers.dart';
@@ -836,6 +837,14 @@ class CallService {
       ),
     );
 
+    if (!Platform.isIOS) {
+      if (await _hasActiveCallKitEntry(callId: callId, uuid: uuid)) {
+        debugPrint(
+            '⚠️ [CALLKIT] المكالمة $callId معروضة بالفعل في CallKit — تخطي التكرار');
+        return;
+      }
+    }
+
     await FlutterCallkitIncoming.showCallkitIncoming(params);
 
     // التحقق من أن المكالمة تم تسجيلها بالفعل في CallKit
@@ -849,6 +858,244 @@ class CallService {
             '⚠️ [CALLKIT] showCallkitIncoming تم استدعاؤه ولكن لا توجد مكالمة نشطة (طبيعي على أجهزة Simulator)');
       }
     } catch (_) {}
+  }
+
+  // ───────────────── 3B. دعم FCM للمكالمات في الأندرويد (خلفي/مغلق/أمامي) ────────────
+  static const String _endedCallsPrefsKey = 'wartil_ended_calls_cache';
+  static const Duration _fcmRingDuration = Duration(seconds: 35);
+
+  /// حفظ call_id كمنتهٍ في SharedPreferences (آمن داخل isolate الخلفية).
+  static Future<void> markCallEndedInPrefs(String callId) async {
+    final trimmed = callId.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final raw = prefs.getString(_endedCallsPrefsKey);
+      final Map<String, dynamic> map =
+          raw != null && raw.isNotEmpty ? Map<String, dynamic>.from(jsonDecode(raw) as Map) : {};
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      map.removeWhere((_, v) => v is int && (nowMs - v) > 120000);
+      map[trimmed] = nowMs;
+      await prefs.setString(_endedCallsPrefsKey, jsonEncode(map));
+    } catch (e) {
+      debugPrint('⚠️ [CALL_FCM] markCallEndedInPrefs error: $e');
+    }
+  }
+
+  /// التحقق مما إذا كانت المكالمة أُلغيت/انتهت مؤخراً في SharedPreferences.
+  static Future<bool> isCallEndedInPrefs(String callId) async {
+    final trimmed = callId.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final raw = prefs.getString(_endedCallsPrefsKey);
+      if (raw == null || raw.isEmpty) return false;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final ts = map[trimmed];
+      if (ts is int) {
+        return (DateTime.now().millisecondsSinceEpoch - ts) <= 120000;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _hasActiveCallKitEntry({
+    required String callId,
+    required String uuid,
+  }) async {
+    try {
+      final active = await FlutterCallkitIncoming.activeCalls();
+      for (final call in active) {
+        final existingId = call.id.toLowerCase();
+        final existingCallId = (call.extra?['call_id'] ?? '').toString();
+        if (existingId == uuid.toLowerCase() ||
+            (existingCallId.isNotEmpty && existingCallId == callId)) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// يفحص عند تشغيل التطبيق هل توجد مكالمة مقبولة مسبقاً عبر CallKit (لتخطي انتظار الـ Splash).
+  static Future<bool> hasAcceptedCallOnStartup() async {
+    try {
+      final calls = await FlutterCallkitIncoming.activeCalls();
+      for (final call in calls) {
+        if (call.isAccepted == true) {
+          final cid = (call.extra?['call_id'] ?? '').toString();
+          if (cid.isNotEmpty && await isCallEndedInPrefs(cid)) {
+            continue;
+          }
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// عرض شاشة الرنين من إشعار FCM data-only على أندرويد (يصلح في الخلفية والإغلاق التام والأمام).
+  static Future<void> showAndroidIncomingCallFromFcm(
+    Map<String, dynamic> data, {
+    bool isBackground = false,
+  }) async {
+    if (!Platform.isAndroid) return;
+
+    final String callId = (data['call_id'] ?? '').toString().trim();
+    if (callId.isEmpty) return;
+
+    if (await isCallEndedInPrefs(callId)) {
+      debugPrint('⚠️ [CALL_FCM] تجاهل incoming_call ($callId): منتهية في الكاش');
+      return;
+    }
+
+    final int callIdInt = int.tryParse(callId) ?? 0;
+    if (!isBackground) {
+      if (callIdInt > 0 && wasCallRecentlyEnded(callIdInt)) return;
+      if (activeCallId != null) return;
+      if (_isDuplicateIncomingCall(callId)) return;
+    }
+
+    final String rawUuid = (data['call_uuid'] ?? '').toString().trim();
+    final String uuid = rawUuid.isNotEmpty ? rawUuid : callUuid(callId);
+    final String channelName = (data['channel_name'] ?? '').toString().trim();
+    final String callerNameRaw =
+        (data['caller_name'] ?? data['student_name'] ?? 'طالب').toString().trim();
+    final String callerName = callerNameRaw.isNotEmpty ? callerNameRaw : 'طالب';
+    final String callerIdStr =
+        (data['caller_id'] ?? data['student_id'] ?? '').toString().trim();
+    final String callerAvatar =
+        (data['caller_avatar'] ?? data['student_photo'] ?? '').toString().trim();
+
+    if (await _hasActiveCallKitEntry(callId: callId, uuid: uuid)) {
+      debugPrint(
+          '⚠️ [CALL_FCM] المكالمة $callId معروضة بالفعل في CallKit — تجاهل التكرار');
+      return;
+    }
+
+    if (!isBackground) {
+      _uuidToCallId[uuid] = callId;
+      _uuidToCallId[uuid.toLowerCase()] = callId;
+      _uuidToCallId[uuid.toUpperCase()] = callId;
+    }
+
+    final String fallbackAvatar =
+        'https://ui-avatars.com/api/?name=${Uri.encodeComponent(callerName)}&background=0d9488&color=fff';
+
+    final params = CallKitParams(
+      id: uuid,
+      nameCaller: callerName,
+      appName: 'Wartil',
+      avatar: callerAvatar.isNotEmpty ? callerAvatar : fallbackAvatar,
+      handle: 'مكالمة واردة',
+      type: 0,
+      duration: _fcmRingDuration.inMilliseconds,
+      missedCallNotification: const NotificationParams(
+        showNotification: true,
+        isShowCallback: false,
+        subtitle: 'مكالمة فائتة من طالب',
+        callbackText: 'رد',
+      ),
+      extra: <String, dynamic>{
+        'call_id': callId,
+        'call_uuid': uuid,
+        'channel_name': channelName,
+        'caller_name': callerName,
+        if (callerIdStr.isNotEmpty) 'student_id': callerIdStr,
+        if (callerIdStr.isNotEmpty) 'caller_id': callerIdStr,
+        'source': 'fcm',
+      },
+      android: const AndroidParams(
+        isCustomNotification: false,
+        isShowLogo: false,
+        ringtonePath: 'system_ringtone_default',
+        backgroundColor: '#0d9488',
+        backgroundUrl: '',
+        actionColor: '#4CAF50',
+        textColor: '#ffffff',
+        incomingCallNotificationChannelName: 'Incoming Call',
+        missedCallNotificationChannelName: 'Missed Call',
+        textAccept: 'قبول',
+        textDecline: 'رفض',
+      ),
+      ios: const IOSParams(
+        handleType: 'generic',
+        supportsVideo: false,
+      ),
+    );
+
+    await FlutterCallkitIncoming.showCallkitIncoming(params);
+    debugPrint('✅ [CALL_FCM] تم تشغيل رنين CallKit للمكالمة $callId (bg=$isBackground)');
+  }
+
+  /// إنهاء رنين CallKit وتحديث الحالة عند وصول `call_ended` / `cancel` عبر FCM.
+  static Future<void> handleAndroidCallEndedFromFcm(
+    Map<String, dynamic> data, {
+    bool isBackground = false,
+  }) async {
+    if (!Platform.isAndroid) return;
+
+    final String callId = (data['call_id'] ?? '').toString().trim();
+    final String rawUuid = (data['call_uuid'] ?? '').toString().trim();
+
+    if (callId.isNotEmpty) {
+      await markCallEndedInPrefs(callId);
+    }
+
+    if (!isBackground && callId.isNotEmpty) {
+      markLocallyDismissed(callId);
+      final int idInt = int.tryParse(callId) ?? 0;
+      if (idInt > 0) {
+        _markCallEnded(idInt);
+      }
+      _dismissInAppDialog();
+      if (idInt > 0) {
+        onCallEndedByPeer?.call(idInt);
+      }
+    }
+
+    final Set<String> uuidsToEnd = <String>{};
+    if (rawUuid.isNotEmpty) uuidsToEnd.add(rawUuid);
+    if (callId.isNotEmpty) uuidsToEnd.add(callUuid(callId));
+
+    try {
+      final active = await FlutterCallkitIncoming.activeCalls();
+      for (final call in active) {
+        final existingId = call.id;
+        final existingCallId = (call.extra?['call_id'] ?? '').toString();
+        if ((callId.isNotEmpty && existingCallId == callId) ||
+            (rawUuid.isNotEmpty &&
+                existingId.toLowerCase() == rawUuid.toLowerCase())) {
+          if (existingId.isNotEmpty) uuidsToEnd.add(existingId);
+        }
+      }
+    } catch (_) {}
+
+    for (final id in uuidsToEnd) {
+      try {
+        await FlutterCallkitIncoming.endCall(id);
+      } catch (_) {}
+      if (!isBackground) {
+        _uuidToCallId.remove(id);
+      }
+    }
+  }
+
+  /// معالجة FCM incoming_call في الواجهة الأمامية (Android فقط).
+  static Future<void> handleFcmIncomingCall(Map<String, dynamic> data) async {
+    if (!Platform.isAndroid) return;
+    if (!SharedPreferencesService.isLoggedIn()) return;
+    await showAndroidIncomingCallFromFcm(data, isBackground: false);
+  }
+
+  /// معالجة FCM call_ended / cancel في الواجهة الأمامية (Android فقط).
+  static Future<void> handleFcmCallEnded(Map<String, dynamic> data) async {
+    if (!Platform.isAndroid) return;
+    await handleAndroidCallEndedFromFcm(data, isBackground: false);
   }
 
   // ───────────────── 4. الاستماع لقرار المعلم ────────────
@@ -904,11 +1151,17 @@ class CallService {
             extraCallId: callKitParams.extra?['call_id'],
             uuid: callKitParams.id,
           );
-          final String studentName = callKitParams.nameCaller ?? '';
+          final String studentName = (callKitParams.nameCaller ??
+                  callKitParams.extra?['caller_name'] ??
+                  '')
+              .toString();
           final String channelName =
               (callKitParams.extra?['channel_name'] ?? '').toString();
           final int studentId = int.tryParse(
-                  (callKitParams.extra?['student_id'] ?? '').toString()) ??
+                  (callKitParams.extra?['student_id'] ??
+                          callKitParams.extra?['caller_id'] ??
+                          '')
+                      .toString()) ??
               0;
 
           debugPrint(
@@ -916,6 +1169,7 @@ class CallService {
           _dismissInAppDialog();
           await _handleAccept(
             callId: callId,
+            uuid: callKitParams.id,
             channelName: channelName,
             studentName: studentName,
             studentId: studentId,
@@ -1048,16 +1302,29 @@ class CallService {
             uuid: call.id,
           );
           if (callId.isEmpty) continue;
-          final String studentName = call.nameCaller ?? 'طالب';
+          if (await isCallEndedInPrefs(callId)) {
+            if (call.id.isNotEmpty) {
+              await FlutterCallkitIncoming.endCall(call.id);
+            }
+            continue;
+          }
+          final String studentName = (call.nameCaller ??
+                  call.extra?['caller_name'] ??
+                  'طالب')
+              .toString();
           final String channelName =
               (call.extra?['channel_name'] ?? '').toString();
           final int studentId = int.tryParse(
-                  (call.extra?['student_id'] ?? '').toString()) ??
+                  (call.extra?['student_id'] ??
+                          call.extra?['caller_id'] ??
+                          '')
+                      .toString()) ??
               0;
           debugPrint(
               '🚀 [CALLKIT] استرجاع مكالمة مقبولة عند فتح التطبيق: callId=$callId');
           await _handleAccept(
             callId: callId,
+            uuid: call.id,
             channelName: channelName,
             studentName: studentName,
             studentId: studentId,
@@ -1074,6 +1341,7 @@ class CallService {
   // ───────────────── 5. معالجة القبول ────────────────────
   static Future<void> _handleAccept({
     required String callId,
+    String? uuid,
     required String channelName,
     required String studentName,
     int? studentId,
@@ -1094,6 +1362,9 @@ class CallService {
     if (!Platform.isIOS) {
       markLocallyDismissed(callId);
       await FlutterCallkitIncoming.endCall(callUuid(callId));
+      if (uuid != null && uuid.isNotEmpty && uuid != callUuid(callId)) {
+        await FlutterCallkitIncoming.endCall(uuid);
+      }
     }
 
     final int id = int.tryParse(callId) ?? 0;
@@ -1103,7 +1374,7 @@ class CallService {
     }
 
     // المكالمة انتهت (call.ended) قبل ما المعلم يقبل → لا /join ولا شاشة مكالمة
-    if (wasCallRecentlyEnded(id)) {
+    if (wasCallRecentlyEnded(id) || await isCallEndedInPrefs(callId)) {
       debugPrint('⚠️ [CALLKIT] المكالمة $id انتهت قبل القبول — تجاهل');
       final ctx = navigatorKey.currentContext;
       if (ctx != null && ctx.mounted) {

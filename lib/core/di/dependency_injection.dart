@@ -20,6 +20,8 @@ import 'package:waratel_app/features/notifications/data/repos/notifications_repo
 import 'package:waratel_app/features/ratings/data/api/sessions_api.dart';
 import 'package:waratel_app/features/ratings/data/repos/sessions_repo.dart';
 import 'package:waratel_app/core/agora/agora_service.dart';
+import 'package:waratel_app/core/notifications/device_api_service.dart';
+import 'package:waratel_app/core/notifications/fcm_service.dart';
 import 'package:waratel_app/features/ads/data/api/ads_api.dart';
 import 'package:waratel_app/features/ads/data/repos/ads_repo.dart';
 import 'package:waratel_app/features/ads/logic/cubit/ads_cubit.dart';
@@ -56,6 +58,10 @@ Future<void> setupGetIt() async {
   getIt.registerLazySingleton<Dio>(() => ApiClient.createDio());
   getIt.registerLazySingleton<AgoraService>(() => AgoraService());
   getIt.registerLazySingleton<CallService>(() => CallService());
+  getIt.registerLazySingleton<DeviceApiService>(
+      () => DeviceApiService(getIt<Dio>()));
+  getIt.registerLazySingleton<FcmService>(
+      () => FcmService(getIt<DeviceApiService>()));
   getIt.registerLazySingleton<LocaleCubit>(() => LocaleCubit());
   getIt.registerLazySingleton<RecordCubit>(() => RecordCubit());
 

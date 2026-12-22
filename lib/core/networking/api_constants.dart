@@ -61,9 +61,16 @@ class ApiConstants {
   // Reports Endpoints
   static const String teacherReports = 'teacher/reports';
 
-  // Notifications Endpoints
+  // Notifications & Devices Endpoints
   static const String notifications = 'notifications';
   static const String notificationsMarkAsRead = 'notifications/mark-as-read';
   static const String notificationsDelete = 'notifications/delete';
   static const String notificationsDeleteAll = 'notifications/delete-all';
+
+  // Unified v1 Notifications & FCM Device Registration
+  static const String devicesRegister = 'v1/devices/register';
+  static const String devicesUnregister = 'v1/devices/unregister';
+  static const String v1Notifications = 'v1/notifications';
+  static String v1NotificationRead(String id) => 'v1/notifications/$id/read';
+  static const String v1NotificationsReadAll = 'v1/notifications/read-all';
 }

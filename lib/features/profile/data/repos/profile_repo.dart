@@ -1,11 +1,12 @@
 import 'package:dio/dio.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../api/profile_api.dart';
 import '../models/profile_models.dart';
 
+import '../../../../core/cache/shared_preferences.dart';
 import '../../../../core/call/call_api_service.dart';
 import '../../../../core/call/call_service.dart';
 import '../../../../core/di/dependency_injection.dart';
+import '../../../../core/notifications/fcm_service.dart';
 
 class ProfileRepo {
   final ProfileApi _profileApi;
@@ -27,6 +28,11 @@ class ProfileRepo {
   /// Logout — clear saved token and user data
   Future<void> logout() async {
     try {
+      if (getIt.isRegistered<FcmService>()) {
+        await getIt<FcmService>().unregisterDevice();
+      }
+    } catch (_) {}
+    try {
       await getIt<CallService>().unregisterVoipToken(getIt<CallApiService>());
     } catch (_) {}
     try {
@@ -37,14 +43,18 @@ class ProfileRepo {
       try {
         await getIt<CallService>().dispose();
       } catch (_) {}
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
+      await SharedPreferencesService.clearSessionPreservingDevice();
     }
   }
 
   /// Delete account permanently — call API and clear local cache/services
   Future<String> deleteAccount() async {
     try {
+      try {
+        if (getIt.isRegistered<FcmService>()) {
+          await getIt<FcmService>().unregisterDevice();
+        }
+      } catch (_) {}
       try {
         await getIt<CallService>().unregisterVoipToken(getIt<CallApiService>());
       } catch (_) {}
@@ -54,8 +64,7 @@ class ProfileRepo {
       try {
         await getIt<CallService>().dispose();
       } catch (_) {}
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
+      await SharedPreferencesService.clearSessionPreservingDevice();
       return message;
     } on DioException catch (e) {
       final serverMessage = e.response?.data?['message'];

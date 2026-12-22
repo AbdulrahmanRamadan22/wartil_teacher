@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
+import 'package:waratel_app/core/notifications/notification_navigation_helper.dart';
 import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/core/widgets/custom_app_header.dart';
 import 'package:waratel_app/features/localization/data/app_localizations.dart';
@@ -22,12 +23,35 @@ class RatingsScreen extends StatefulWidget {
 }
 
 class _RatingsScreenState extends State<RatingsScreen> {
+  late final RatingsCubit _cubit;
   bool _isNavigating = false;
 
   @override
+  void initState() {
+    super.initState();
+    _cubit = getIt<RatingsCubit>()..checkStatus();
+    NotificationNavigationHelper.maqraaRefreshTrigger
+        .addListener(_onExternalRefresh);
+  }
+
+  void _onExternalRefresh() {
+    if (mounted) {
+      _cubit.checkStatus();
+    }
+  }
+
+  @override
+  void dispose() {
+    NotificationNavigationHelper.maqraaRefreshTrigger
+        .removeListener(_onExternalRefresh);
+    _cubit.close();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => getIt<RatingsCubit>()..checkStatus(),
+    return BlocProvider.value(
+      value: _cubit,
       child: BlocConsumer<RatingsCubit, RatingsState>(
         listener: (context, state) {
           if (state is RatingsSessionStarted && !_isNavigating) {

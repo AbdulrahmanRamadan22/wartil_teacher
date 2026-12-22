@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:waratel_app/waratel_app.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
+import 'package:waratel_app/core/notifications/fcm_service.dart';
 import 'package:waratel_app/core/notifications/local_notification_service.dart';
+import 'package:waratel_app/core/notifications/notification_navigation_helper.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 /// نقطة البداية الرئيسية للتطبيق
@@ -38,9 +40,11 @@ void main() async {
     debugPrint('⚠️ [APP START] dotenv load failed: $e');
   }
 
-  // تهيئة الإشعارات المحلية
+  // تهيئة الإشعارات المحلية وربط النقر بالربط العميق
   try {
-    await LocalNotificationService.initialize();
+    await LocalNotificationService.initialize(
+      onNotificationTap: NotificationNavigationHelper.handleSerializedPayload,
+    );
   } catch (e) {
     debugPrint('⚠️ [APP START] LocalNotificationService failed: $e');
   }
@@ -74,6 +78,16 @@ void main() async {
   } catch (e, stack) {
     // لا نوقف التطبيق - نسجّل الخطأ ونكمل
     debugPrint('❌ [APP START] setupGetIt error (continuing): $e');
+    debugPrint('STK: $stack');
+  }
+
+  // ── التهيئة المبكرة لـ Firebase / FCM (معالج الخلفية و getInitialMessage) ──
+  try {
+    if (getIt.isRegistered<FcmService>()) {
+      await getIt<FcmService>().initializeEarly();
+    }
+  } catch (e, stack) {
+    debugPrint('⚠️ [APP START] FcmService init failed (continuing): $e');
     debugPrint('STK: $stack');
   }
 

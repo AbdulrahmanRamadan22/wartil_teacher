@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:waratel_app/core/call/call_keepalive_service.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
+import 'package:waratel_app/core/notifications/fcm_service.dart';
+import 'package:waratel_app/core/notifications/notification_navigation_helper.dart';
 import 'package:waratel_app/core/routing/routers.dart';
 import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/core/call/call_service.dart';
@@ -40,6 +43,7 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    NotificationNavigationHelper.isHomeMounted = true;
     WidgetsBinding.instance.addObserver(this);
     // 📞 Start listening to calls only after the layout is initialized
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -49,6 +53,12 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
       CallService.listenToCallEvents(getIt<CallApiService>());
       CallService.requestCallPermissions();
       getIt<CallService>().syncIosVoipToken(getIt<CallApiService>());
+
+      // تسجيل/تحديث توكن FCM وتنفيذ أي ضغطة إشعار واردة من الإغلاق التام
+      if (getIt.isRegistered<FcmService>()) {
+        unawaited(getIt<FcmService>().requestPermissionAndSyncDevice());
+        unawaited(getIt<FcmService>().consumePendingNotificationTap());
+      }
 
       // 2. Load essential initial data first, then secondary data with staggered delays
       // نؤجل البيانات الثانوية قليلاً حتى ينتهي اشتراك Pusher (/broadcasting/auth) بدون تزاحم
@@ -73,6 +83,7 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    NotificationNavigationHelper.isHomeMounted = false;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -82,6 +93,9 @@ class _HomeLayoutState extends State<HomeLayout> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       getIt<CallService>().ensureConnected();
       getIt<CallService>().syncIosVoipToken(getIt<CallApiService>());
+      if (getIt.isRegistered<FcmService>()) {
+        unawaited(getIt<FcmService>().syncDeviceToken());
+      }
       final now = DateTime.now();
       if (_lastResumeRefresh == null ||
           now.difference(_lastResumeRefresh!) > const Duration(seconds: 15)) {

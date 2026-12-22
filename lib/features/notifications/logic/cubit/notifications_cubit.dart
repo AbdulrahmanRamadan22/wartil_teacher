@@ -10,11 +10,13 @@ class NotificationsCubit extends Cubit<NotificationsState> {
 
   int unreadCount = 0;
 
-  Future<void> loadNotifications() async {
+  Future<void> loadNotifications({int page = 1}) async {
     try {
-      emit(NotificationsLoading());
+      if (state is! NotificationsLoaded) {
+        emit(NotificationsLoading());
+      }
 
-      final response = await _repo.getNotifications();
+      final response = await _repo.getNotifications(page: page);
       if (response.status) {
         unreadCount = response.data.unreadCount;
         emit(NotificationsLoaded(
@@ -29,29 +31,49 @@ class NotificationsCubit extends Cubit<NotificationsState> {
     }
   }
 
+  Future<void> markOneAsRead(String notificationId) async {
+    if (notificationId.trim().isEmpty) return;
+
+    // Optimistic local update
+    if (state is NotificationsLoaded) {
+      final currentState = state as NotificationsLoaded;
+      bool changed = false;
+      final updatedList = currentState.notifications.map((item) {
+        if (item.id == notificationId && !item.isRead) {
+          changed = true;
+          return item.copyWith(isRead: true);
+        }
+        return item;
+      }).toList();
+
+      if (changed) {
+        unreadCount = unreadCount > 0 ? unreadCount - 1 : 0;
+        emit(NotificationsLoaded(updatedList, unreadCount));
+      }
+    } else if (unreadCount > 0) {
+      unreadCount = unreadCount - 1;
+    }
+
+    try {
+      await _repo.markOneAsRead(notificationId);
+    } catch (_) {
+      // Keep optimistic state silently; next refresh syncs with server
+    }
+  }
+
   Future<void> markAsRead() async {
     try {
       await _repo.markAsRead();
       unreadCount = 0;
       if (state is NotificationsLoaded) {
         final currentState = state as NotificationsLoaded;
-        final updatedList = currentState.notifications.map((item) {
-          return NotificationModel(
-            id: item.id,
-            title: item.title,
-            message: item.message,
-            type: item.type,
-            payload: item.payload,
-            isRead: true,
-            createdAt: item.createdAt,
-            date: item.date,
-            time: item.time,
-          );
-        }).toList();
+        final updatedList = currentState.notifications
+            .map((item) => item.copyWith(isRead: true))
+            .toList();
         emit(NotificationsLoaded(updatedList, 0));
       }
-    } catch (e) {
-      // Keep current state but log error
+    } catch (_) {
+      // Keep current state
     }
   }
 
@@ -90,7 +112,6 @@ class NotificationsCubit extends Cubit<NotificationsState> {
     }
   }
 
-
   void addRealTimeNotification(Map<String, dynamic> data) {
     unreadCount++;
     if (state is NotificationsLoaded) {
@@ -99,9 +120,10 @@ class NotificationsCubit extends Cubit<NotificationsState> {
       final String id = data['id']?.toString() ??
           DateTime.now().millisecondsSinceEpoch.toString();
       final String title = data['title']?.toString() ?? 'إشعار جديد';
-      final String message = data['message']?.toString() ?? '';
+      final String message =
+          (data['message'] ?? data['body'] ?? '').toString();
       final String type = data['type']?.toString() ?? 'admin_broadcast';
-      final dynamic payload = data['payload'];
+      final dynamic payload = data['payload'] ?? data['data'];
 
       final newNotification = NotificationModel(
         id: id,
@@ -113,12 +135,13 @@ class NotificationsCubit extends Cubit<NotificationsState> {
         createdAt: 'الآن',
         date: DateTime.now().toString().split(' ').first,
         time: '${DateTime.now().hour}:${DateTime.now().minute}',
+        actionUrl: data['action_url']?.toString(),
+        imageUrl: data['image_url']?.toString(),
       );
 
       final updatedList = [newNotification, ...currentState.notifications];
       emit(NotificationsLoaded(updatedList, unreadCount));
     } else {
-      // If not loaded, we can just load from api to get the latest state
       loadNotifications();
     }
   }

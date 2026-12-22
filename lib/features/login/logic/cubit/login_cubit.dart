@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:waratel_app/core/call/call_service.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/cache/shared_preferences.dart';
+import 'package:waratel_app/core/notifications/fcm_service.dart';
 import 'package:waratel_app/features/login/data/repos/repos.dart';
 import 'package:waratel_app/features/login/data/models/models.dart';
 import 'package:waratel_app/features/login/logic/cubit/login_state.dart';
@@ -55,8 +57,12 @@ class LoginCubit extends Cubit<LoginState> {
           getIt<CallService>().initPusher(teacherId);
         }
 
-        // ✅ 4. طلب صلاحيات الإشعارات (مهم جداً لنظام أندرويد 13+) لكي تظهر المكالمات
+        // ✅ 4. طلب صلاحيات الإشعارات ثم تسجيل توكن FCM v1 مع السيرفر
         await Permission.notification.request();
+        if (getIt.isRegistered<FcmService>()) {
+          unawaited(
+              getIt<FcmService>().requestPermissionAndSyncDevice(force: true));
+        }
 
         if (!isClosed) emit(LoginSuccess(response.message, response));
       } else {

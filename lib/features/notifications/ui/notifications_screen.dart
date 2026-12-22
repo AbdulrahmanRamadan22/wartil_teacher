@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
+import 'package:waratel_app/core/notifications/notification_navigation_helper.dart';
 import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/features/localization/data/app_localizations.dart';
 import 'package:waratel_app/features/notifications/data/models/notifications_model.dart';
@@ -437,7 +438,8 @@ class _NotificationItem extends StatelessWidget {
           borderRadius: BorderRadius.circular(16.r),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () {},
+            onTap: () => NotificationNavigationHelper
+                .handleInAppNotificationItemTap(notification),
             borderRadius: BorderRadius.circular(16.r),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
@@ -587,8 +589,38 @@ class _NotificationItem extends StatelessWidget {
     );
   }
 
+  String _normalizeCategory(String rawType) {
+    final t = rawType.toLowerCase();
+    if (t == 'session' ||
+        t.startsWith('booking') ||
+        t.startsWith('maqraa') ||
+        t.startsWith('session_') ||
+        t == 'new_booking' ||
+        t == 'scheduled_call') {
+      return 'session';
+    }
+    if (t == 'payment' ||
+        t.startsWith('withdrawal') ||
+        t.startsWith('wallet') ||
+        t == 'low_balance' ||
+        t == 'earning_added' ||
+        t == 'salary_transferred') {
+      return 'payment';
+    }
+    if (t == 'achievement' ||
+        t == 'gift_received' ||
+        t == 'account_verified' ||
+        t.startsWith('teacher_approved')) {
+      return 'achievement';
+    }
+    if (t == 'reminder' || t.contains('reminder')) {
+      return 'reminder';
+    }
+    return t;
+  }
+
   IconData _iconForType(String type) {
-    switch (type) {
+    switch (_normalizeCategory(type)) {
       case 'session':
         return Icons.videocam_rounded;
       case 'payment':
@@ -603,7 +635,7 @@ class _NotificationItem extends StatelessWidget {
   }
 
   Color _primaryColorForType(String type) {
-    switch (type) {
+    switch (_normalizeCategory(type)) {
       case 'session':
         return ColorsManager.primaryColor;
       case 'payment':
@@ -618,7 +650,7 @@ class _NotificationItem extends StatelessWidget {
   }
 
   List<Color> _gradientForType(String type) {
-    switch (type) {
+    switch (_normalizeCategory(type)) {
       case 'session':
         return const [Color(0xFF0D8A74), Color(0xFF26A69A)];
       case 'payment':

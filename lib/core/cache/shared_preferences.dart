@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 import 'constants.dart';
 
 /// خدمة إدارة التخزين المحلي
@@ -68,6 +69,35 @@ class SharedPreferencesService {
     return prefs.setString(AppConstants.languageKey, languageCode);
   }
 
+  /// جلب أو إنشاء معرف فريد ثابت للجهاز لتسجيل FCM v1
+  static Future<String> getOrCreateDeviceId() async {
+    final prefs = await _getInstance();
+    final existing = prefs.getString(AppConstants.deviceIdKey)?.trim();
+    if (existing != null && existing.isNotEmpty) {
+      return existing;
+    }
+    final generated = const Uuid().v4();
+    await prefs.setString(AppConstants.deviceIdKey, generated);
+    return generated;
+  }
+
+  /// حفظ آخر توكن FCM تم تسجيله محلياً
+  static Future<bool> saveLastFcmToken(String token) async {
+    final prefs = await _getInstance();
+    return prefs.setString(AppConstants.lastFcmTokenKey, token);
+  }
+
+  /// استرجاع آخر توكن FCM مسجل
+  static String? getLastFcmToken() {
+    return _preferences?.getString(AppConstants.lastFcmTokenKey);
+  }
+
+  /// حذف آخر توكن FCM محفوظ
+  static Future<bool> removeLastFcmToken() async {
+    final prefs = await _getInstance();
+    return prefs.remove(AppConstants.lastFcmTokenKey);
+  }
+
   // ========== استرجاع البيانات ==========
 
   /// الحصول على التوكن
@@ -102,7 +132,8 @@ class SharedPreferencesService {
 
   /// الحصول على اللغة المحفوظة
   static String getLanguage() {
-    return _preferences?.getString(AppConstants.languageKey) ??
+    return _preferences?.getString('app_locale') ??
+        _preferences?.getString(AppConstants.languageKey) ??
         AppConstants.defaultLanguage;
   }
 
@@ -120,11 +151,36 @@ class SharedPreferencesService {
     return prefs.remove(AppConstants.userDataKey);
   }
 
-  /// تسجيل الخروج (حذف جميع البيانات)
+  /// تسجيل الخروج (حذف جميع البيانات مع الإبقاء على معرف الجهاز واللغة)
   static Future<bool> logout() async {
     await removeToken();
     await removeUserData();
+    await removeLastFcmToken();
     return setLoggedIn(false);
+  }
+
+  /// مسح بيانات الجلسة عند الخروج مع الحفاظ على معرف الجهاز واللغة
+  static Future<void> clearSessionPreservingDevice() async {
+    final prefs = await _getInstance();
+    final deviceId = prefs.getString(AppConstants.deviceIdKey);
+    final language = prefs.getString(AppConstants.languageKey);
+    final appLocale = prefs.getString('app_locale');
+    final agreedTerms = prefs.getBool(AppConstants.hasAgreedToTermsKey);
+
+    await prefs.clear();
+
+    if (deviceId != null && deviceId.isNotEmpty) {
+      await prefs.setString(AppConstants.deviceIdKey, deviceId);
+    }
+    if (language != null && language.isNotEmpty) {
+      await prefs.setString(AppConstants.languageKey, language);
+    }
+    if (appLocale != null && appLocale.isNotEmpty) {
+      await prefs.setString('app_locale', appLocale);
+    }
+    if (agreedTerms != null) {
+      await prefs.setBool(AppConstants.hasAgreedToTermsKey, agreedTerms);
+    }
   }
 
   /// مسح جميع البيانات

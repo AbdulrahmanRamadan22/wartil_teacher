@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
+import 'package:waratel_app/core/notifications/notification_navigation_helper.dart';
 import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/core/widgets/custom_app_header.dart';
 import 'package:waratel_app/features/wallet/data/models/wallet_models.dart';
@@ -20,7 +21,30 @@ class WalletScreen extends StatefulWidget {
 }
 
 class _WalletScreenState extends State<WalletScreen> {
+  late final WalletCubit _cubit;
   _WalletFilter _selectedFilter = _WalletFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    _cubit = getIt<WalletCubit>()..getWalletData();
+    NotificationNavigationHelper.walletRefreshTrigger
+        .addListener(_onExternalRefresh);
+  }
+
+  void _onExternalRefresh() {
+    if (mounted) {
+      _cubit.getWalletData();
+    }
+  }
+
+  @override
+  void dispose() {
+    NotificationNavigationHelper.walletRefreshTrigger
+        .removeListener(_onExternalRefresh);
+    _cubit.close();
+    super.dispose();
+  }
 
   _WalletFilter _normalizeStatus(String? rawStatus) {
     final s = (rawStatus ?? '').trim().toLowerCase();
@@ -92,8 +116,8 @@ class _WalletScreenState extends State<WalletScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => getIt<WalletCubit>()..getWalletData(),
+    return BlocProvider.value(
+      value: _cubit,
       child: BlocListener<WalletCubit, WalletState>(
         listener: (context, state) {
           if (state is CancelRequestSuccess) {

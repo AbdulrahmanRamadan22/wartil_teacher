@@ -7,8 +7,22 @@ class NotificationsRepo extends BaseRepository {
 
   NotificationsRepo(this._api);
 
-  Future<NotificationsResponse> getNotifications() async {
-    return handleApiCall(() => _api.getNotifications());
+  Future<NotificationsResponse> getNotifications({
+    int page = 1,
+    int perPage = 15,
+    bool unreadOnly = false,
+  }) async {
+    return handleApiCall(
+      () => _api.getNotifications(
+        page: page,
+        perPage: perPage,
+        unreadOnly: unreadOnly,
+      ),
+    );
+  }
+
+  Future<void> markOneAsRead(String notificationId) async {
+    await handleApiCall(() => _api.markOneAsRead(notificationId));
   }
 
   Future<void> markAsRead() async {
@@ -26,4 +40,3 @@ class NotificationsRepo extends BaseRepository {
     return handleApiCall(() => _api.deleteAllNotifications());
   }
 }
-

@@ -82,8 +82,8 @@ class CustomAppHeader extends StatelessWidget implements PreferredSizeWidget {
                   }
                   return NotificationIconButton(
                     onTap: () {
+                      context.read<NotificationsCubit>().loadNotifications();
                       Navigator.pushNamed(context, Routes.notifications);
-                      context.read<NotificationsCubit>().markAsRead();
                     },
                     notificationCount: count,
                     iconColor: ColorsManager.textPrimaryColor,
