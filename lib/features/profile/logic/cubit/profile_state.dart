@@ -40,3 +40,15 @@ class DeleteAccountError extends ProfileState {
   final String error;
   DeleteAccountError(this.error);
 }
+
+class ProfilePhotoUpdating extends ProfileState {}
+
+class ProfilePhotoUpdated extends ProfileState {
+  final String message;
+  ProfilePhotoUpdated(this.message);
+}
+
+class ProfilePhotoUpdateError extends ProfileState {
+  final String error;
+  ProfilePhotoUpdateError(this.error);
+}

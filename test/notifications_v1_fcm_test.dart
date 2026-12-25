@@ -193,6 +193,22 @@ void main() {
       LocalNotificationService.channelCalls,
     );
     expect(
+      LocalNotificationService.channelForType('missed_call'),
+      LocalNotificationService.channelCalls,
+    );
+    expect(
+      LocalNotificationService.channelForType('new_ad'),
+      LocalNotificationService.channelGeneral,
+    );
+    expect(
+      LocalNotificationService.channelForType('new_rating'),
+      LocalNotificationService.channelGeneral,
+    );
+    expect(
+      LocalNotificationService.channelForType('new_report'),
+      LocalNotificationService.channelGeneral,
+    );
+    expect(
       LocalNotificationService.channelForType('admin_broadcast'),
       LocalNotificationService.channelGeneral,
     );

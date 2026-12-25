@@ -68,4 +68,21 @@ class ProfileCubit extends Cubit<ProfileState> {
       emit(DeleteAccountError(e.toString().replaceFirst('Exception: ', '')));
     }
   }
+
+  Future<void> updateProfilePhoto(String filePath) async {
+    if (filePath.trim().isEmpty) return;
+    emit(ProfilePhotoUpdating());
+    try {
+      final message = await profileRepo.updateProfilePhoto(filePath);
+      emit(ProfilePhotoUpdated(message));
+      await refreshProfile();
+    } catch (e) {
+      emit(
+        ProfilePhotoUpdateError(e.toString().replaceFirst('Exception: ', '')),
+      );
+      if (profileData != null) {
+        emit(ProfileLoaded(profileData!));
+      }
+    }
+  }
 }

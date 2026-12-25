@@ -73,6 +73,8 @@
 	<key>io.flutter.embedded_views_preview</key>
 	<true/>
 	<!-- ── Privacy Usage Descriptions (Required by Apple) ── -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>يستخدم تطبيق ورتّل مكتبة الصور لاختيار وتحديث صورة الملف الشخصي للمعلم.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>يستخدم تطبيق ورتّل الكاميرا لإجراء جلسات التعليم المرئي مع الطلاب عبر الإنترنت.</string>
 	<key>NSMicrophoneUsageDescription</key>

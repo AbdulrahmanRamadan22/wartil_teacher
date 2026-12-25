@@ -75,6 +75,13 @@ class FcmService {
   bool _permissionRequested = false;
   bool _isSyncing = false;
   String? _lastSyncedSignature;
+  Timer? _retryTimer;
+  int _retryAttempt = 0;
+  static const List<Duration> _retryDelays = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+  ];
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _onMessageSub;
   StreamSubscription<RemoteMessage>? _onMessageOpenedSub;
@@ -297,11 +304,18 @@ class FcmService {
   }
 
   /// تسجيل أو تحديث توكن FCM الحالي في `POST v1/devices/register`.
+  /// يعيد المحاولة تلقائياً بعد (5 ثم 15 ثم 30 ثانية) إذا تعذر جلب التوكن أو فشل الإرسال.
   Future<void> syncDeviceToken({
     String? overrideToken,
     bool force = false,
   }) async {
-    if (!SharedPreferencesService.isLoggedIn()) return;
+    final String? authToken = SharedPreferencesService.getToken()?.trim();
+    if (!SharedPreferencesService.isLoggedIn() ||
+        authToken == null ||
+        authToken.isEmpty) {
+      _cancelRetry();
+      return;
+    }
     if (_isSyncing) return;
     _isSyncing = true;
 
@@ -328,18 +342,20 @@ class FcmService {
       }
 
       if (fcmToken == null || fcmToken.trim().isEmpty) {
-        debugPrint('⚠️ [FCM] تعذر الحصول على FCM token حتى الآن');
+        debugPrint('⚠️ [FCM] تعذر الحصول على FCM token حتى الآن — جدولة إعادة المحاولة');
+        _scheduleRetry();
         return;
       }
 
       final String locale = SharedPreferencesService.getLanguage();
       final String deviceId = await _resolveDeviceId();
       final String deviceName = await _resolveDeviceName();
-      final String signature = '$fcmToken|$locale|$deviceId';
+      final String signature = '$authToken|$fcmToken|$locale|$deviceId';
 
       if (!force &&
           _lastSyncedSignature == signature &&
           SharedPreferencesService.getLastFcmToken() == fcmToken) {
+        _cancelRetry();
         return;
       }
 
@@ -352,17 +368,42 @@ class FcmService {
 
       if (ok) {
         _lastSyncedSignature = signature;
+        _cancelRetry();
         await SharedPreferencesService.saveLastFcmToken(fcmToken);
+      } else {
+        _scheduleRetry();
       }
     } catch (e) {
       debugPrint('⚠️ [FCM] syncDeviceToken error: $e');
+      _scheduleRetry();
     } finally {
       _isSyncing = false;
     }
   }
 
+  void _scheduleRetry() {
+    if (!SharedPreferencesService.isLoggedIn()) return;
+    if (_retryAttempt >= _retryDelays.length) return;
+    if (_retryTimer?.isActive ?? false) return;
+
+    final delay = _retryDelays[_retryAttempt];
+    _retryAttempt++;
+    debugPrint(
+        '⏳ [FCM] إعادة محاولة تسجيل التوكن خلال ${delay.inSeconds} ثوانٍ (محاولة $_retryAttempt/${_retryDelays.length})');
+    _retryTimer = Timer(delay, () {
+      unawaited(syncDeviceToken(force: true));
+    });
+  }
+
+  void _cancelRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryAttempt = 0;
+  }
+
   /// إلغاء تسجيل توكن الجهاز قبل تسجيل الخروج أو حذف الحساب.
   Future<void> unregisterDevice() async {
+    _cancelRetry();
     String? token = SharedPreferencesService.getLastFcmToken();
     if (token == null || token.isEmpty) {
       try {
@@ -380,6 +421,7 @@ class FcmService {
 
   /// تصفير حالة التزامن عند انتهاء الجلسة قسرياً (401 / session.terminated).
   void resetSyncState() {
+    _cancelRetry();
     _lastSyncedSignature = null;
   }
 
@@ -417,6 +459,7 @@ class FcmService {
   }
 
   Future<void> dispose() async {
+    _cancelRetry();
     await _tokenRefreshSub?.cancel();
     await _onMessageSub?.cancel();
     await _onMessageOpenedSub?.cancel();

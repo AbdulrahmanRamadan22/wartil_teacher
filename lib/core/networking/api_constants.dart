@@ -11,6 +11,7 @@ class ApiConstants {
 
   // Profile Endpoints
   static const String teacherProfile = 'teacher/profile';
+  static const String teacherProfileUpdate = 'teacher/profile/update';
   static const String deleteAccount = 'account';
 
   // Ads Endpoints

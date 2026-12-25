@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/theming/colors.dart';
 import 'package:waratel_app/features/localization/data/app_localizations.dart';
@@ -34,6 +35,91 @@ class _ProfileScreenState extends State<ProfileScreen>
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickAndUploadPhoto(BuildContext context) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 16.w),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40.w,
+                height: 4.h,
+                margin: EdgeInsets.only(bottom: 12.h),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2.r),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.photo_library_rounded,
+                  color: ColorsManager.primaryColor,
+                ),
+                title: Text(
+                  isAr ? 'اختيار من المعرض' : 'Choose from Gallery',
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 15.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () => Navigator.of(sheetCtx).pop(ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: ColorsManager.primaryColor,
+                ),
+                title: Text(
+                  isAr ? 'التقاط صورة بالكاميرا' : 'Take Photo with Camera',
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 15.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () => Navigator.of(sheetCtx).pop(ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (source == null || !context.mounted) return;
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 1024,
+      );
+      if (picked != null && context.mounted) {
+        await context.read<ProfileCubit>().updateProfilePhoto(picked.path);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr ? 'تعذر اختيار الصورة' : 'Could not pick image',
+              style: const TextStyle(fontFamily: 'Cairo'),
+            ),
+            backgroundColor: ColorsManager.errorColor,
+          ),
+        );
+      }
+    }
   }
 
   String _formatPhotoUrl(String? path) {
@@ -81,6 +167,26 @@ class _ProfileScreenState extends State<ProfileScreen>
             );
           } else if (state is DeleteAccountError) {
             Navigator.of(context, rootNavigator: true).pop();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  state.error,
+                  style: const TextStyle(fontFamily: 'Cairo'),
+                ),
+                backgroundColor: ColorsManager.errorColor,
+              ),
+            );
+          } else if (state is ProfilePhotoUpdated) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  state.message,
+                  style: const TextStyle(fontFamily: 'Cairo'),
+                ),
+                backgroundColor: ColorsManager.primaryColor,
+              ),
+            );
+          } else if (state is ProfilePhotoUpdateError) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
@@ -702,87 +808,156 @@ class _ProfileScreenState extends State<ProfileScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Avatar with Online Status
-              Stack(
-                alignment: Alignment.bottomRight,
-                children: [
-                  Container(
-                    padding: EdgeInsets.all(4.w),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFFD700), Color(0xFF2BB89A)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          blurRadius: 14,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: CircleAvatar(
-                      radius: 46.r,
-                      backgroundColor: const Color(0xFF084F42),
-                      backgroundImage: photoUrl.isNotEmpty
-                          ? CachedNetworkImageProvider(photoUrl)
-                          : null,
-                      child: photoUrl.isEmpty
-                          ? Icon(Icons.person_rounded,
-                              size: 50.sp, color: Colors.white)
-                          : null,
-                    ),
-                  ),
-
-                  // Active / Online Status Badge
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: 8.w, vertical: 3.h),
-                    decoration: BoxDecoration(
-                      color: isOnline
-                          ? const Color(0xFF10B981)
-                          : Colors.grey.shade600,
-                      borderRadius: BorderRadius.circular(12.r),
-                      border: Border.all(color: Colors.white, width: 2.w),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isOnline
-                                  ? const Color(0xFF10B981)
-                                  : Colors.black)
-                              .withValues(alpha: 0.35),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7.w,
-                          height: 7.w,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
+            // Avatar with Online Status & Photo Edit Action
+              BlocBuilder<ProfileCubit, ProfileState>(
+                buildWhen: (_, curr) =>
+                    curr is ProfilePhotoUpdating ||
+                    curr is ProfilePhotoUpdated ||
+                    curr is ProfilePhotoUpdateError ||
+                    curr is ProfileLoaded,
+                builder: (context, photoState) {
+                  final isUploading = photoState is ProfilePhotoUpdating;
+                  return Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      GestureDetector(
+                        onTap: isUploading
+                            ? null
+                            : () => _pickAndUploadPhoto(context),
+                        child: Container(
+                          padding: EdgeInsets.all(4.w),
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFD700), Color(0xFF2BB89A)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.25),
+                                blurRadius: 14,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              CircleAvatar(
+                                radius: 46.r,
+                                backgroundColor: const Color(0xFF084F42),
+                                backgroundImage: photoUrl.isNotEmpty
+                                    ? CachedNetworkImageProvider(photoUrl)
+                                    : null,
+                                child: photoUrl.isEmpty
+                                    ? Icon(Icons.person_rounded,
+                                        size: 50.sp, color: Colors.white)
+                                    : null,
+                              ),
+                              if (isUploading)
+                                Container(
+                                  width: 92.r,
+                                  height: 92.r,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                  ),
+                                  child: const Center(
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2.5,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        SizedBox(width: 4.w),
-                        Text(
-                          isOnline
-                              ? 'online_now'.tr(context)
-                              : 'offline_now'.tr(context),
-                          style: TextStyle(
-                            fontFamily: 'Cairo',
-                            fontSize: 10.sp,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                      ),
+
+                      // Camera Edit Button (left bottom)
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        child: GestureDetector(
+                          onTap: isUploading
+                              ? null
+                              : () => _pickAndUploadPhoto(context),
+                          child: Container(
+                            padding: EdgeInsets.all(6.w),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: ColorsManager.primaryColor,
+                                width: 1.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.2),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              Icons.camera_alt_rounded,
+                              size: 15.sp,
+                              color: ColorsManager.primaryColor,
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+
+                      // Active / Online Status Badge
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 8.w, vertical: 3.h),
+                        decoration: BoxDecoration(
+                          color: isOnline
+                              ? const Color(0xFF10B981)
+                              : Colors.grey.shade600,
+                          borderRadius: BorderRadius.circular(12.r),
+                          border: Border.all(color: Colors.white, width: 2.w),
+                          boxShadow: [
+                            BoxShadow(
+                              color: (isOnline
+                                      ? const Color(0xFF10B981)
+                                      : Colors.black)
+                                  .withValues(alpha: 0.35),
+                              blurRadius: 6,
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7.w,
+                              height: 7.w,
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            SizedBox(width: 4.w),
+                            Text(
+                              isOnline
+                                  ? 'online_now'.tr(context)
+                                  : 'offline_now'.tr(context),
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 10.sp,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
 
               SizedBox(height: 12.h),

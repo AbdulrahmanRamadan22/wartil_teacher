@@ -25,6 +25,33 @@ class ProfileRepo {
     }
   }
 
+  /// Update teacher profile photo only via `POST teacher/profile/update`
+  Future<String> updateProfilePhoto(String filePath) async {
+    try {
+      final response = await _profileApi.updateProfilePhoto(filePath);
+      final status = response['status'] == true;
+      final message = (response['message'] ?? '').toString().trim();
+      if (!status) {
+        throw Exception(
+          message.isNotEmpty ? message : 'فشل تحديث صورة الملف الشخصي',
+        );
+      }
+      return (message.isNotEmpty && message != '.')
+          ? message
+          : 'تم تحديث صورة الملف الشخصي بنجاح';
+    } on DioException catch (e) {
+      final serverMessage = e.response?.data?['message']?.toString().trim();
+      throw Exception(
+        (serverMessage != null && serverMessage.isNotEmpty)
+            ? serverMessage
+            : 'فشل تحديث صورة الملف الشخصي',
+      );
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('حدث خطأ غير متوقع أثناء تحديث الصورة');
+    }
+  }
+
   /// Logout — clear saved token and user data
   Future<void> logout() async {
     try {

@@ -592,6 +592,7 @@ class _NotificationItem extends StatelessWidget {
   String _normalizeCategory(String rawType) {
     final t = rawType.toLowerCase();
     if (t == 'session' ||
+        t == 'missed_call' ||
         t.startsWith('booking') ||
         t.startsWith('maqraa') ||
         t.startsWith('session_') ||
@@ -609,11 +610,13 @@ class _NotificationItem extends StatelessWidget {
     }
     if (t == 'achievement' ||
         t == 'gift_received' ||
+        t == 'new_rating' ||
+        t == 'new_report' ||
         t == 'account_verified' ||
         t.startsWith('teacher_approved')) {
       return 'achievement';
     }
-    if (t == 'reminder' || t.contains('reminder')) {
+    if (t == 'reminder' || t == 'new_ad' || t.contains('reminder')) {
       return 'reminder';
     }
     return t;

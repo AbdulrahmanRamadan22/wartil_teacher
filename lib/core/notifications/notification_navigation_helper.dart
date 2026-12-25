@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:waratel_app/core/call/call_service.dart';
 import 'package:waratel_app/core/di/dependency_injection.dart';
 import 'package:waratel_app/core/routing/routers.dart';
+import 'package:waratel_app/features/ads/logic/cubit/ads_cubit.dart';
 import 'package:waratel_app/features/bookings/logic/cubit/bookings_cubit.dart';
 import 'package:waratel_app/features/home/logic/cubit/home_cubit.dart';
 import 'package:waratel_app/features/notifications/data/models/notifications_model.dart';
@@ -130,6 +131,17 @@ class NotificationNavigationHelper {
       return;
     }
 
+    if (_isStatisticsType(type)) {
+      _openStatisticsScreen();
+      return;
+    }
+
+    if (_isAdType(type)) {
+      _switchHomeTab(0);
+      unawaited(_safeReloadAds());
+      return;
+    }
+
     if (_isProfileType(type)) {
       _switchHomeTab(0);
       unawaited(_safeReloadProfile());
@@ -214,6 +226,20 @@ class NotificationNavigationHelper {
     } catch (_) {}
   }
 
+  static Future<void> _safeReloadAds() async {
+    try {
+      await getIt<AdsCubit>().getAds();
+    } catch (_) {}
+  }
+
+  static void _openStatisticsScreen() {
+    try {
+      navigatorKey.currentState?.pushNamed(Routes.statistics);
+    } catch (e) {
+      debugPrint('⚠️ [NOTIF_NAV] openStatisticsScreen error: $e');
+    }
+  }
+
   static bool _isBookingType(String type) {
     return type.startsWith('booking') ||
         type == 'session_reminder' ||
@@ -239,6 +265,18 @@ class NotificationNavigationHelper {
 
   static bool _isScheduleType(String type) {
     return type.startsWith('schedule') || type.startsWith('slot');
+  }
+
+  static bool _isStatisticsType(String type) {
+    return type == 'missed_call' ||
+        type == 'new_rating' ||
+        type == 'new_report' ||
+        type.startsWith('rating') ||
+        type.startsWith('report');
+  }
+
+  static bool _isAdType(String type) {
+    return type == 'new_ad' || type.startsWith('ad_');
   }
 
   static bool _isProfileType(String type) {
@@ -286,6 +324,18 @@ class NotificationNavigationHelper {
       }
       if (target.contains('schedule') || target.contains('slot')) {
         _switchHomeTab(1);
+        return true;
+      }
+      if (target.contains('call') ||
+          target.contains('rating') ||
+          target.contains('report') ||
+          target.contains('stat')) {
+        _openStatisticsScreen();
+        return true;
+      }
+      if (target.contains('ad')) {
+        _switchHomeTab(0);
+        unawaited(_safeReloadAds());
         return true;
       }
       if (target.contains('profile') || target.contains('home')) {
